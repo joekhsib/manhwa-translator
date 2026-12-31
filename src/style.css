@@ -29,10 +29,10 @@ svg { display: block; width: 24px; height: 24px; fill: none; stroke: currentColo
   justify-content: center;
   gap: 26px;
   position: relative;
-  isolation: isolate;
   overflow-x: clip;
 }
-.home::before {
+.lines { isolation: isolate; }
+.lines::before {
   content: "";
   position: absolute;
   z-index: -1;
@@ -235,6 +235,21 @@ fieldset small { display: block; font-size: 14px; font-weight: 400; opacity: 0.7
 #saving p { margin: 10px 0 0; text-align: center; color: var(--silver); font-variant-numeric: tabular-nums; }
 .second { height: 54px; border: 0; border-radius: 18px; background: var(--coal); font-weight: 500; cursor: pointer; }
 
+/* Between the link and the first translated page, the rabbit keeps the reader company. */
+.loading { position: fixed; z-index: 5; inset: 0; --centre: 50% 34%; display: grid; justify-items: center; align-content: center; gap: 22px; padding: 24px; background: var(--ink); }
+.loading::before { --centre: 50% calc(50% - 130px); height: 100%; }
+.loading > img { animation: hop 0.55s cubic-bezier(0.3, 0, 0.4, 1) infinite alternate; }
+.says { position: relative; width: min(100%, 360px); padding: 22px 26px 20px; border-radius: 32px; background: var(--paper); color: var(--ink); text-align: center; }
+.says::before { content: ""; position: absolute; left: calc(50% - 6px); bottom: calc(100% - 1px); width: 34px; height: 24px; background: var(--paper); clip-path: polygon(0 100%, 100% 100%, 22% 0); }
+.says p { margin: 0; }
+.says .what { font: 600 25px/1.35 var(--comic); }
+.says .step { min-height: 1.7em; color: #4d4d4d; font-size: 15px; font-variant-numeric: tabular-nums; }
+.says progress { display: block; width: 100%; height: 10px; margin: 14px 0 10px; border-radius: 5px; overflow: hidden; background: var(--mist); }
+.says progress::-webkit-progress-value { background: var(--ink); }
+.says progress::-moz-progress-bar { background: var(--ink); }
+.loading button { height: 48px; padding: 0 24px; border: 0; border-radius: 24px; background: none; color: var(--silver); cursor: pointer; }
+.loading #skip { margin-bottom: -14px; background: var(--coal); color: var(--paper); font-weight: 500; }
+
 .toast { position: fixed; z-index: 8; inset: auto 18px max(84px, env(safe-area-inset-bottom)); margin: 0 auto; width: fit-content; max-width: min(100% - 36px, 440px); padding: 12px 20px; border-radius: 22px; background: var(--paper); color: var(--ink); box-shadow: 0 6px 28px rgb(0 0 0 / 0.5); text-align: center; }
 
 .setup { position: fixed; z-index: 3; inset: auto 14px max(14px, env(safe-area-inset-bottom)); margin: 0 auto; max-width: 440px; display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 16px; padding: 16px 20px; border-radius: 26px; background: var(--paper); color: var(--ink); box-shadow: 0 10px 40px rgb(0 0 0 / 0.45); }
@@ -254,5 +269,5 @@ fieldset small { display: block; font-size: 14px; font-weight: 400; opacity: 0.7
 
 @media (prefers-reduced-motion: reduce) {
   .bar, .dock { transition: none; }
-  .pending.working::before, .setup img { animation: none; }
+  .pending.working::before, .setup img, .loading > img { animation: none; }
 }

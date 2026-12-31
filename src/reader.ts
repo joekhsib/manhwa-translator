@@ -11,8 +11,13 @@ export interface ReaderEvents {
   language(code: string): void;
   tapped(original: string, arabic: string): void;
   firstImage(image: HTMLImageElement): void;
+  /** The first screens are translated, and the rest will stay ahead of the reader. */
+  ready(): void;
   failed(error: unknown): void;
 }
+
+/** How much must be translated before reading starts. */
+const SCREENS = 2.5;
 
 type Job = Tile & { state: "waiting" | "working" | "done"; mark: HTMLElement };
 
@@ -28,11 +33,15 @@ export class Reader {
   private letters = document.createElement("div");
   private wake: (() => void)[] = [];
   private lettered: Lettered[] = [];
+  private opened = false;
+  private first: HTMLImageElement | null = null;
+  private known = "";
   private finish!: () => void;
   /** Settles once every page is translated. */
   readonly finished = new Promise<void>((resolve) => (this.finish = resolve));
 
-  constructor(private root: HTMLElement, private sources: string[][], language: string, private events: ReaderEvents) {
+  /** `hold` is how many images to go on with until activate() is called: enough for a chapter to open at once. */
+  constructor(private root: HTMLElement, private sources: string[][], language: string, private events: ReaderEvents, private hold = Infinity) {
     this.language = language;
     this.letters.className = "letters";
     root.replaceChildren(this.letters);
@@ -42,6 +51,17 @@ export class Reader {
     void this.load();
     // Several at a time: one page is read while those before it are translated.
     for (let worker = 0; worker < 4; worker++) void this.work();
+  }
+
+  /** Puts a chapter that was prepared in the background on stage. */
+  activate(events: ReaderEvents): void {
+    this.events = events;
+    this.hold = Infinity;
+    if (this.first) events.firstImage(this.first);
+    if (this.known) events.language(this.known);
+    this.opened = false;
+    this.report();
+    this.signal();
   }
 
   stop(): void {
@@ -84,13 +104,25 @@ export class Reader {
     const done = this.jobs.filter((job) => job.state === "done").length;
     this.events.progress({ done, total: this.jobs.length, complete: this.complete, found: this.found });
     if (this.complete && done === this.jobs.length) this.finish();
+    if (!this.opened && this.firstScreensDone()) {
+      this.opened = true;
+      this.events.ready();
+    }
+  }
+
+  private firstScreensDone(): boolean {
+    if (this.complete && !this.jobs.length) return true;
+    const screen = (SCREENS * window.innerHeight * this.strip.width) / Math.max(1, this.root.clientWidth);
+    const covered = this.complete || (this.jobs.at(-1)?.bottom ?? 0) >= screen;
+    return covered && this.jobs.every((job) => job.top >= screen || job.state === "done");
   }
 
   private async load(): Promise<void> {
     const AHEAD = 6;
     const loading: Promise<HTMLImageElement | null>[] = [];
     for (let index = 0; index < this.sources.length; index++) {
-      while (loading.length < Math.min(this.sources.length, index + AHEAD)) loading.push(loadImage(this.sources[loading.length]));
+      while (index >= this.hold && !this.stopped) await new Promise<void>((resolve) => this.wake.push(resolve));
+      while (loading.length < Math.min(this.sources.length, this.hold + 1, index + AHEAD)) loading.push(loadImage(this.sources[loading.length]));
       const image = await loading[index];
       if (this.stopped) return;
       if (image) {
@@ -98,7 +130,7 @@ export class Reader {
         // Rounding can leave a hairline between two images: each reaches a pixel under the next.
         image.style.transform = `scaleY(${1 + (0.0025 * image.naturalWidth) / image.naturalHeight})`;
         this.root.insertBefore(image, this.letters);
-        if (!this.strip.width) this.events.firstImage(image);
+        if (!this.strip.width) this.events.firstImage((this.first = image));
       } else {
         const note = document.createElement("p");
         note.className = "missing";
@@ -175,6 +207,7 @@ export class Reader {
     const text = lines.map((line) => line.text).join("");
     if (asked === "auto" && this.language === "auto" && text.length >= (language === "ko" || language === "ja" ? 8 : 24)) {
       this.language = language;
+      this.known = language;
       this.events.language(language);
     }
 

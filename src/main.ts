@@ -6,7 +6,7 @@ import "./style.css";
 import { BASE, bookmark, handedChapter, HOST, imageAddresses, isolate, openChapterPage, readPage, type Opened } from "./backend.ts";
 import { onDownload, warmUp } from "./engines.ts";
 import { openFiles } from "./files.ts";
-import { Reader } from "./reader.ts";
+import { Reader, type ReaderEvents } from "./reader.ts";
 import type { Line } from "./ocr/worker.ts";
 import { saveChapter, SaveProblem, type Format } from "./save.ts";
 
@@ -55,7 +55,7 @@ const input = $<HTMLInputElement>("url");
 const language = $<HTMLSelectElement>("language");
 const go = form.querySelector<HTMLButtonElement>(".go")!;
 const status = $("status");
-const strip = $("strip");
+let strip = $("strip");
 const original = $<HTMLButtonElement>("original");
 
 let reader: Reader | undefined;
@@ -91,6 +91,9 @@ function showProblem(code: string | null): void {
 
 function showHome(): void {
   resetSave();
+  hideLoading();
+  awaitingFirst = false;
+  forget();
   reader?.stop();
   reader = undefined;
   for (const url of objectUrls.splice(0)) URL.revokeObjectURL(url);
@@ -132,6 +135,36 @@ const addressOf = (url: string) => `${BASE}?url=${encodeURIComponent(url)}`;
 /** Links shared from other apps can come wrapped in text. */
 const linkIn = (text: string) => /https?:\/\/\S+/i.exec(text)?.[0] ?? text.trim();
 
+// ---- The loading screen: from the link until the first screen is translated ----
+const loading = $("loading");
+let skipTimer = 0;
+function showLoading(step: string, part: number): void {
+  if (loading.hidden) {
+    loading.hidden = false;
+    $("skip").hidden = true;
+    loading.querySelector("progress")!.value = 0;
+  }
+  loading.querySelector(".step")!.textContent = step;
+  const bar = loading.querySelector("progress")!;
+  bar.value = Math.max(bar.value, part);
+}
+const showLoadingIfOpen = (step: string, part: number) => {
+  if (!loading.hidden) showLoading(step, part);
+};
+function hideLoading(): void {
+  clearTimeout(skipTimer);
+  loading.hidden = true;
+}
+$("skip").addEventListener("click", hideLoading);
+$("cancel").addEventListener("click", () => {
+  request++;
+  // The chapter that was open stays; one that is only half loaded is left.
+  if (!readerView.hidden && !awaitingFirst) return hideLoading();
+  if (!readerView.hidden) history.pushState(null, "", BASE);
+  showHome();
+});
+let awaitingFirst = false;
+
 let request = 0;
 /** With `stay`, the open chapter remains on screen until the next one is found. */
 async function openLink(text: string, push: boolean, stay = false): Promise<void> {
@@ -142,18 +175,23 @@ async function openLink(text: string, push: boolean, stay = false): Promise<void
   input.value = url;
   showProblem(null);
   go.disabled = true;
+  showLoading("فتح الفصل", 0.08);
   go.firstElementChild!.textContent = "جارٍ فتح الفصل…";
   try {
     const chapter = await openChapterPage(url);
     if (current !== request) return;
     // On the phone, a site that wants a real browser gets one.
     if (HOST === "android" && "error" in chapter && /site_refused|no_images/.test(chapter.error)) {
+      hideLoading();
       showProblem("in_browser");
       return window.Foqaa?.browse(url);
     }
     showOpened(chapter, url, push);
   } catch {
-    if (current === request) showProblem(navigator.onLine ? "unreachable" : "offline");
+    if (current === request) {
+      hideLoading();
+      showProblem(navigator.onLine ? "unreachable" : "offline");
+    }
   } finally {
     if (current === request) {
       go.disabled = false;
@@ -162,14 +200,40 @@ async function openLink(text: string, push: boolean, stay = false): Promise<void
   }
 }
 
-async function openNeighbour(url: string, current: number): Promise<void> {
-  toast("جارٍ فتح الفصل…", true);
+// While one chapter is read, the opening of the next is translated out of sight.
+interface Prepared { url: string; chapter: Opened & { title: string }; reader: Reader; root: HTMLElement }
+let prepared: Prepared | null = null;
+let preparing = "";
+function forget(): void {
+  prepared?.reader.stop();
+  prepared = null;
+  preparing = "";
+}
+async function prepare(url: string): Promise<void> {
+  if (preparing === url) return;
+  forget();
+  preparing = url;
+  const current = request;
   const chapter = await openChapterPage(url).catch((): Opened => ({ error: "unreachable" }));
-  if (current !== request) return;
-  if (!("error" in chapter)) {
-    toast(null);
+  if (current !== request || "error" in chapter) return;
+  const root = document.createElement("div");
+  const quiet = () => {};
+  const events: ReaderEvents = { progress: quiet, language: quiet, tapped: quiet, firstImage: quiet, ready: quiet, failed: quiet };
+  const next = new Reader(root, chapter.images.map((image) => imageAddresses(image, chapter.source)), language.value, events, 8);
+  prepared = { url, chapter, reader: next, root };
+  next.start();
+}
+
+async function openNeighbour(url: string, current: number): Promise<void> {
+  if (prepared?.url === url) {
+    const { chapter } = prepared;
     return showOpened(chapter, url, true);
   }
+  showLoading("فتح الفصل", 0.08);
+  const chapter = await openChapterPage(url).catch((): Opened => ({ error: "unreachable" }));
+  if (current !== request) return;
+  if (!("error" in chapter)) return showOpened(chapter, url, true);
+  hideLoading();
   if (HOST === "android" && chapter.error === "site_refused") {
     toast("هذا الموقع يفتح في المتصفح الداخلي");
     return window.Foqaa?.browse(url);
@@ -178,19 +242,25 @@ async function openNeighbour(url: string, current: number): Promise<void> {
 }
 
 function showOpened(chapter: Opened, url: string, push: boolean): void {
-  if ("error" in chapter) return showProblem(chapter.error);
+  if ("error" in chapter) {
+    hideLoading();
+    return showProblem(chapter.error);
+  }
   if (push) history.pushState(null, "", addressOf(url));
   const recent = remember.read<Recent[]>("recent", []).filter((entry) => entry.url !== url);
   const latest: Recent = { title: chapter.title, url };
   const save = () => remember.write("recent", [latest, ...recent].slice(0, 10));
   save();
+  const ready = prepared?.url === url ? prepared : null;
+  if (ready) prepared = null;
   openChapter({ ...chapter, images: chapter.images.map((image) => imageAddresses(image, chapter.source)) }, (cover) => {
     latest.cover = cover;
     save();
-  });
+  }, ready);
 }
 
-function openChapter(chapter: Opening, onCover: (cover: string) => void = () => {}): void {
+function openChapter(chapter: Opening, onCover: (cover: string) => void = () => {}, ready: Prepared | null = null): void {
+  if (!ready) forget();
   home.hidden = true;
   readerView.hidden = false;
   readerView.classList.remove("hide-bar");
@@ -214,12 +284,18 @@ function openChapter(chapter: Opening, onCover: (cover: string) => void = () => 
   $("save-title").textContent = title;
   $<HTMLImageElement>("save-cover").removeAttribute("src");
   let started = false;
+  awaitingFirst = true;
+  showLoading("تنزيل صور الفصل", 0.2);
+  clearTimeout(skipTimer);
+  skipTimer = window.setTimeout(() => ($("skip").hidden = false), 6000);
   let name = language.value === "auto" ? "" : LANGUAGES[language.value];
   const say = (state: { done: number; total: number; complete: boolean; found: number }) => {
     translated = state;
     showSaveState();
+    if (state.done) showLoadingIfOpen("كتابة العربي في الفقاعات", 0.75 + 0.07 * Math.min(3, state.done));
     started ||= state.done > 0;
     const finished = state.complete && state.done === state.total;
+    if (finished && chapter.next && ROOMY) void prepare(chapter.next);
     $<HTMLProgressElement>("done").value = state.complete ? state.done / Math.max(1, state.total) : (state.done / Math.max(1, state.total)) * 0.5;
     readerView.classList.toggle("finished", finished);
     if (finished) status.textContent = state.found ? `اكتملت الترجمة${name && ` من ${name}`}` : "لم يظهر نص للترجمة في هذا الفصل";
@@ -230,25 +306,41 @@ function openChapter(chapter: Opening, onCover: (cover: string) => void = () => 
   const setup = $("setup");
   setup.hidden = true;
   onDownload((loaded, total) => {
-    setup.hidden = started || loaded === total;
+    setup.hidden = started || loaded === total || !loading.hidden;
+    if (!loading.hidden && loaded === total && name) showLoading("كتابة العربي في الفقاعات", 0.75);
+    if (!loading.hidden && loaded < total) {
+      showLoading(`تنزيل مترجم اللغة لأول مرة: ${(loaded / 1e6).toFixed(0)} من ${(total / 1e6).toFixed(0)} م.ب`, 0.35 + (0.35 * loaded) / total);
+    }
     setup.querySelector("progress")!.value = loaded / total;
     setup.querySelector(".amount")!.textContent = `${(loaded / 1e6).toFixed(0)} من ${(total / 1e6).toFixed(0)} م.ب، ثم يبقى محفوظاً`;
   });
 
   reader?.stop();
-  reader = new Reader(strip, chapter.images, language.value, {
+  const stage = ready?.root ?? document.createElement("div");
+  stage.id = "strip";
+  stage.className = "strip";
+  strip.replaceWith(stage);
+  strip = stage;
+  const events: ReaderEvents = {
     progress: say,
+    ready: () => {
+      awaitingFirst = false;
+      hideLoading();
+    },
     language: (code) => {
+      showLoadingIfOpen("كتابة العربي في الفقاعات", 0.75);
       name = LANGUAGES[code] ?? "";
       remember.write("last-language", code);
     },
     tapped: openLine,
     firstImage: (image) => {
+      showLoadingIfOpen("قراءة الفقاعات", 0.4);
       const cover = coverOf(image);
       $<HTMLImageElement>("save-cover").src = cover;
       onCover(cover);
     },
     failed: (error) => {
+      hideLoading();
       console.error(error);
       const trouble = $("trouble");
       trouble.hidden = false;
@@ -256,9 +348,18 @@ function openChapter(chapter: Opening, onCover: (cover: string) => void = () => 
         ? "توقفت الترجمة بسبب خطأ في المحرك."
         : "انقطع الاتصال قبل اكتمال تنزيل المحرك.";
     },
-  });
-  reader.start();
+  };
+  if (ready) {
+    reader = ready.reader;
+    reader.activate(events);
+  } else {
+    reader = new Reader(strip, chapter.images, language.value, events);
+    reader.start();
+  }
 }
+
+/** Two chapters at once need some memory. */
+const ROOMY = ((navigator as { deviceMemory?: number }).deviceMemory ?? 8) >= 3;
 
 let toastTimer = 0;
 function toast(text: string | null, keep = false): void {

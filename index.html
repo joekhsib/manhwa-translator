@@ -12,7 +12,7 @@
     <link rel="apple-touch-icon" href="/icon-192.png" />
   </head>
   <body>
-    <main id="home" class="home">
+    <main id="home" class="home lines">
       <header>
         <img class="logo" src="/logo.svg" alt="" width="96" height="128" />
         <h1>فقاعة</h1>
@@ -105,6 +105,16 @@
         </button>
       </div>
     </main>
+    <div id="loading" class="loading lines" hidden>
+      <img src="/logo.svg" alt="" width="120" height="160" />
+      <div class="says" role="status">
+        <p class="what">جاري تحميل التعريب</p>
+        <progress max="1" value="0" aria-label="تقدّم التحميل"></progress>
+        <p class="step"></p>
+      </div>
+      <button type="button" id="skip" hidden>عرض الفصل الآن</button>
+      <button type="button" id="cancel">إلغاء</button>
+    </div>
     <main id="save" class="save" hidden>
       <header class="bar">
         <button type="button" id="unsave" class="round" aria-label="رجوع إلى القراءة">
