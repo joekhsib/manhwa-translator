@@ -1,6 +1,7 @@
 // Finds lines of text in an image and reads them, on the device.
 import * as ort from "onnxruntime-web/wasm";
 import ortWasm from "onnxruntime-web/ort-wasm-simd-threaded.wasm?url";
+import { BASE } from "../backend.ts";
 import { download, type Progress } from "../download.ts";
 import { boxesFromMap, detectorInput, type Box } from "./detect.ts";
 import { guessLanguage, scriptOf } from "./language.ts";
@@ -17,13 +18,13 @@ type FoundLine = Box & { vertical: boolean };
 interface Reader { session: ort.InferenceSession; characters: string[] }
 
 const progress: Progress = (...args) => postMessage({ progress: args } satisfies ReadReply);
-const file = (name: string) => download(name, [`/engine/${name}`], null, progress);
+const file = (name: string) => download(name, [`${BASE}engine/${name}`], null, progress);
 
 let engine: Promise<void> | undefined;
 function startEngine() {
   return (engine ??= (async () => {
     // Its helper threads must start from the runtime's own script, not from this bundle.
-    ort.env.wasm.wasmPaths = { mjs: "/engine/ort-wasm-simd-threaded.mjs" };
+    ort.env.wasm.wasmPaths = { mjs: `${self.location.origin}${BASE}engine/ort-wasm-simd-threaded.mjs` };
     ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, Math.max(1, (navigator.hardwareConcurrency || 2) - 1)) : 1;
     ort.env.wasm.wasmBinary = await download("reader.wasm", [ortWasm], null, progress);
     ort.env.logLevel = "error";

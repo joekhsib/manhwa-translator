@@ -153,6 +153,11 @@ export function extractChapter(html: string, pageUrl: string): Chapter {
   return { ...chapter, images: best };
 }
 
+/** The site answered with a bot check instead of its page. */
+export function isChallenge(html: string): boolean {
+  return /cf-chl|challenge-platform|just a moment|captcha/i.test(html.slice(0, 20_000));
+}
+
 function findNeighbour($: cheerio.CheerioAPI, base: string, pageUrl: string, side: "next" | "prev"): string | null {
   const words =
     side === "next"

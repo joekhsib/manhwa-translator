@@ -7,7 +7,8 @@
     "start": "npm run build && tsx scripts/serve.ts",
     "check": "tsc",
     "test": "tsx --test tests/*.test.ts",
-    "update-models": "node scripts/update-translation-models.mjs"
+    "update-models": "node scripts/update-translation-models.mjs",
+    "build:pages": "node scripts/prepare-engine.mjs && vite build --mode pages"
   },
   "dependencies": {
     "@anylang/bergamot-wasm": "1.0.0",

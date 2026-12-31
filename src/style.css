@@ -91,6 +91,13 @@ h1 { margin: 6px 0 0; font: 800 clamp(38px, 11vw, 68px)/1.12 var(--comic); text-
 .files input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 .files span { display: block; padding: 9px 16px; border: 2px solid var(--ink); border-radius: 12px; font-weight: 500; }
 .files:focus-within span { outline: 3px solid var(--ink); outline-offset: 3px; }
+details { font-size: 15px; max-width: 52ch; }
+summary { padding: 8px 0; font-weight: 500; font-size: 16px; cursor: pointer; }
+details p { margin: 0 0 12px; }
+.tools { display: flex; gap: 10px; align-items: center; }
+.tools > * { padding: 9px 16px; border: 2px solid var(--ink); border-radius: 12px; font-weight: 500; }
+.tools a { background: var(--paper); color: inherit; text-decoration: none; cursor: grab; }
+.tools button { background: none; cursor: pointer; }
 #recent h2 { margin: 0 0 6px; font: 600 18px/1.4 var(--comic); }
 #recent ul { margin: 0; padding: 0; list-style: none; }
 #recent a { display: block; padding: 11px 0; border-top: 2px solid var(--ink); color: inherit; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: start; }

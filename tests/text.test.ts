@@ -46,6 +46,16 @@ test("lines of one bubble join, separate bubbles don't", () => {
   assert.deepEqual(blocks.map((block) => block.text).sort(), ["Home.", "Much later", "Where are you going?"]);
 });
 
+test("bubbles that stand side by side stay apart", () => {
+  const blocks = groupLines([line("not to forget our", 0, 0, 200, 30), line("Our third local girl", 222, 2, 210, 30)], "en");
+  assert.equal(blocks.length, 2);
+  const stacks = groupLines([
+    line("not to forget our", 392, 20, 202, 30), line("Our third", 598, 22, 180, 30),
+    line("local girl", 388, 50, 206, 30), line("participant comes", 600, 52, 230, 30),
+  ], "en");
+  assert.deepEqual(stacks.map((block) => block.text).sort(), ["Our third participant comes", "not to forget our local girl"]);
+});
+
 test("words split across lines are rejoined", () => {
   assert.equal(groupLines([line("It's danger-", 0, 0, 200, 30), line("ous here", 10, 36, 150, 30)], "en")[0].text, "It's dangerous here");
 });

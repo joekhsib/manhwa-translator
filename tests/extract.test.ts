@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { extractChapter } from "../netlify/lib/extract.ts";
+import { extractChapter } from "../shared/extract.ts";
 
 const PAGE = "https://comics.example/series/hero/chapter-12/";
 const names = (urls: string[]) => urls.map((url) => new URL(url).pathname.split("/").pop());

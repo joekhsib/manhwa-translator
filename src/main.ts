@@ -3,6 +3,7 @@ import "@fontsource/baloo-bhaijaan-2/latin-600.css";
 import "@fontsource/baloo-bhaijaan-2/arabic-800.css";
 import "@fontsource-variable/readex-pro/wght.css";
 import "./style.css";
+import { BASE, bookmark, handedChapter, imageAddresses, isolate, ON_PAGES, openChapterPage } from "./backend.ts";
 import { onDownload } from "./engines.ts";
 import { openFiles } from "./files.ts";
 import { Reader } from "./reader.ts";
@@ -16,16 +17,17 @@ const LANGUAGES: Record<string, string> = {
 const PROBLEMS: Record<string, string> = {
   bad_url: "هذا ليس رابطاً صحيحاً. يبدأ رابط الفصل عادةً بـ https://",
   blocked_host: "لا يمكن فتح هذا العنوان.",
-  site_refused: "الموقع يمنع فتح صفحاته من خارج المتصفح. الحل: حفظ صور الفصل ثم فتحها من الجهاز بالزر في الأسفل.",
+  site_refused: "الموقع يمنع فتح صفحاته من خارج المتصفح. البديل: زر المتصفح في الأسفل، أو فتح صور الفصل من الجهاز.",
   not_found: "لا توجد صفحة على هذا الرابط.",
   no_images: "لم تظهر صور فصل في هذه الصفحة. الرابط المطلوب هو رابط صفحة القراءة نفسها، لا صفحة العمل.",
   too_large: "الصفحة أكبر من المسموح.",
   unreachable: "تعذّر الوصول إلى الموقع. ربما يكون متوقفاً الآن.",
+  relays_down: "خدمات جلب الصفحات لا تستجيب الآن. البديل: زر المتصفح في الأسفل، أو إعادة المحاولة لاحقاً.",
   offline: "لا يوجد اتصال بالإنترنت.",
   bad_files: "لا توجد صور في هذه الملفات.",
 };
 
-interface Chapter { title: string; images: string[]; next: string | null; prev: string | null; source: string | null }
+interface Opening { title: string; images: string[][]; next: string | null; prev: string | null }
 interface Recent { title: string; url: string }
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -89,7 +91,7 @@ function showRecent(): void {
     ...recent.map(({ title, url }) => {
       const item = document.createElement("li");
       const link = document.createElement("a");
-      link.href = `/?url=${encodeURIComponent(url)}`;
+      link.href = addressOf(url);
       link.dir = "auto";
       link.textContent = title || url;
       item.append(link);
@@ -97,6 +99,8 @@ function showRecent(): void {
     }),
   );
 }
+
+const addressOf = (url: string) => `${BASE}?url=${encodeURIComponent(url)}`;
 
 /** Links shared from other apps can come wrapped in text. */
 const linkIn = (text: string) => /https?:\/\/\S+/i.exec(text)?.[0] ?? text.trim();
@@ -111,15 +115,13 @@ async function openLink(text: string, push: boolean): Promise<void> {
   go.disabled = true;
   go.textContent = "جارٍ فتح الفصل…";
   try {
-    const response = await fetch(`/api/chapter?url=${encodeURIComponent(url)}`);
-    const chapter = (await response.json()) as Chapter & { error?: string };
+    const chapter = await openChapterPage(url);
     if (current !== request) return;
-    if (!response.ok) return showProblem(chapter.error ?? "unreachable");
-    if (push) history.pushState(null, "", `/?url=${encodeURIComponent(url)}`);
+    if ("error" in chapter) return showProblem(chapter.error);
+    if (push) history.pushState(null, "", addressOf(url));
     const recent = remember.read<Recent[]>("recent", []).filter((entry) => entry.url !== url);
     remember.write("recent", [{ title: chapter.title, url }, ...recent].slice(0, 8));
-    const from = encodeURIComponent(chapter.source ?? url);
-    openChapter({ ...chapter, images: chapter.images.map((image) => `/api/image?url=${encodeURIComponent(image)}&from=${from}`) });
+    openChapter({ ...chapter, images: chapter.images.map((image) => imageAddresses(image, chapter.source)) });
   } catch {
     if (current === request) showProblem(navigator.onLine ? "unreachable" : "offline");
   } finally {
@@ -130,7 +132,7 @@ async function openLink(text: string, push: boolean): Promise<void> {
   }
 }
 
-function openChapter(chapter: Chapter): void {
+function openChapter(chapter: Opening): void {
   home.hidden = true;
   readerView.hidden = false;
   readerView.classList.remove("hide-bar");
@@ -146,7 +148,7 @@ function openChapter(chapter: Chapter): void {
   for (const [id, url] of [["next", chapter.next], ["previous", chapter.prev]] as const) {
     const link = $<HTMLAnchorElement>(id);
     link.hidden = !url;
-    link.href = url ? `/?url=${encodeURIComponent(url)}` : "";
+    link.href = url ? addressOf(url) : "";
   }
   $("chapters").hidden = !chapter.next && !chapter.prev;
 
@@ -223,13 +225,13 @@ $<HTMLInputElement>("files").addEventListener("change", async ({ currentTarget }
   const images = await openFiles(files).catch(() => []);
   if (!images.length) return showProblem("bad_files");
   objectUrls = images.map((image) => URL.createObjectURL(image));
-  history.pushState(null, "", "/?files");
-  openChapter({ title: files.length === 1 ? files[0].name.replace(/\.\w+$/, "") : "صور من الجهاز", images: objectUrls, next: null, prev: null, source: null });
+  history.pushState(null, "", `${BASE}?files`);
+  openChapter({ title: files.length === 1 ? files[0].name.replace(/\.\w+$/, "") : "صور من الجهاز", images: objectUrls.map((url) => [url]), next: null, prev: null });
 });
 
 original.addEventListener("click", () => setOriginal(original.getAttribute("aria-pressed") !== "true"));
 $("back").addEventListener("click", () => {
-  history.pushState(null, "", "/");
+  history.pushState(null, "", BASE);
   showHome();
 });
 $("retry").addEventListener("click", () => {
@@ -254,11 +256,25 @@ window.addEventListener("scroll", () => {
   lastScroll = top;
 }, { passive: true });
 
+const button = $<HTMLAnchorElement>("bookmark");
+button.href = bookmark();
+button.addEventListener("click", (event) => event.preventDefault());
+$("copy").addEventListener("click", async ({ currentTarget }) => {
+  await navigator.clipboard.writeText(button.href);
+  (currentTarget as HTMLElement).textContent = "نُسخ الكود";
+});
+
 function route(): void {
+  const handed = handedChapter(location.hash);
+  if (handed) {
+    showHome();
+    return openChapter({ ...handed, images: handed.images.map((image) => imageAddresses(image, handed.source)), next: null, prev: null });
+  }
   const query = new URLSearchParams(location.search);
   const shared = query.get("url") || query.get("text");
   if (shared) void openLink(shared, false);
   else showHome();
 }
 window.addEventListener("popstate", route);
-route();
+$("relays").hidden = !ON_PAGES;
+void isolate().then(route);

@@ -26,7 +26,7 @@ export class Reader {
   private letters = document.createElement("div");
   private wake: (() => void)[] = [];
 
-  constructor(private root: HTMLElement, private sources: string[], language: string, private events: ReaderEvents) {
+  constructor(private root: HTMLElement, private sources: string[][], language: string, private events: ReaderEvents) {
     this.language = language;
     this.letters.className = "letters";
     root.replaceChildren(this.letters);
@@ -183,16 +183,25 @@ function overlaps(a: Block, b: Block): boolean {
   return width > 0 && height > 0 && width * height > 0.3 * Math.min(a.w * a.h, b.w * b.h);
 }
 
-async function loadImage(source: string): Promise<HTMLImageElement | null> {
+// Sites whose images can't be read directly: their other pages go straight to the next address.
+const unreadable = new Set<string>();
+
+async function loadImage(addresses: string[]): Promise<HTMLImageElement | null> {
   for (let attempt = 0; attempt < 3; attempt++) {
-    const image = new Image();
-    image.src = attempt && source.startsWith("/") ? `${source}&retry=${attempt}` : source;
-    try {
-      await image.decode();
-      return image;
-    } catch {
-      await new Promise((resolve) => setTimeout(resolve, 600 * (attempt + 1)));
+    for (const [index, address] of addresses.entries()) {
+      const { origin } = new URL(address, location.href);
+      if (index < addresses.length - 1 && unreadable.has(origin)) continue;
+      const image = new Image();
+      if (origin !== location.origin && address.startsWith("http")) image.crossOrigin = "anonymous";
+      image.src = attempt && address.startsWith("/") ? `${address}&retry=${attempt}` : address;
+      try {
+        await image.decode();
+        return image;
+      } catch {
+        if (index < addresses.length - 1) unreadable.add(origin);
+      }
     }
+    await new Promise((resolve) => setTimeout(resolve, 600 * (attempt + 1)));
   }
   return null;
 }

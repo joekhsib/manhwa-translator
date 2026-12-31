@@ -4,3 +4,4 @@ dist
 .env
 test-output
 public/engine
+public/models

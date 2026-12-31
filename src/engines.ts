@@ -3,6 +3,7 @@
 import type { Worker as TesseractWorker } from "tesseract.js";
 import type { Line, ReadReply, ReadRequest } from "./ocr/worker.ts";
 import type { TranslateReply, TranslateRequest } from "./mt/worker.ts";
+import { BASE } from "./backend.ts";
 import { makeCanvas } from "./page/strip.ts";
 
 const TESSERACT: Record<string, string> = { ru: "rus", uk: "ukr", th: "tha", vi: "vie", hi: "hin", el: "ell" };
@@ -57,7 +58,7 @@ async function openTesseract(language: string): Promise<TesseractWorker> {
   if (tesseract?.language !== language) {
     void tesseract?.worker.then((worker) => worker.terminate());
     const { createWorker, OEM, PSM } = await import("tesseract.js");
-    const base = `${location.origin}/engine/tesseract`;
+    const base = `${location.origin}${BASE}engine/tesseract`;
     const worker = createWorker(TESSERACT[language], OEM.LSTM_ONLY, {
       workerPath: `${base}/worker.min.js`, corePath: `${base}/core.js`, langPath: base, workerBlobURL: false,
     }).then(async (ready) => {

@@ -2,6 +2,7 @@
 // English has a direct model, so every other language goes through English.
 import createEngine, { type BergamotWasmTranslationModel as TranslationModel, type BergamotBlockingService } from "@anylang/bergamot-wasm";
 import wasmUrl from "@anylang/bergamot-wasm/wasm?url";
+import { modelAddresses } from "../backend.ts";
 import { download, type Progress } from "../download.ts";
 import models from "./models.json";
 import { finishArabic, prepareSource, repairEnglish } from "./text.ts";
@@ -13,7 +14,6 @@ type Pair = keyof typeof models;
 type ModelFile = { path: string; size: number };
 type Engine = Awaited<ReturnType<typeof createEngine>>;
 
-const PART_SIZE = 8_000_000; // The same as in netlify/functions/model.mts
 const progress: Progress = (...args) => postMessage({ progress: args } satisfies TranslateReply);
 
 const CONFIG = `beam-size: 1
@@ -38,11 +38,7 @@ const startEngine = () =>
     .catch((error) => ((engine = undefined), Promise.reject(error))));
 
 async function fetchFile(file: ModelFile): Promise<Uint8Array<ArrayBuffer>> {
-  const parts = Array.from(
-    { length: Math.ceil(file.size / PART_SIZE) },
-    (_, part) => `/api/model?path=${encodeURIComponent(file.path)}&part=${part}`,
-  );
-  const packed = await download(file.path, parts, file.size, progress);
+  const packed = await download(file.path, modelAddresses(file.path, file.size), file.size, progress);
   const stream = new Blob([packed]).stream().pipeThrough(new DecompressionStream("gzip"));
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }

@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>فقاعة: مترجم المانهوا</title>
     <meta name="description" content="ترجمة فصول المانهوا والمانجا من أي لغة إلى العربية من خلال الرابط." />
+    <meta name="referrer" content="no-referrer" />
     <meta name="theme-color" content="#f2592e" />
     <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials" />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
@@ -32,11 +33,17 @@
       </form>
 
       <div class="below">
-        <p class="about">القراءة والترجمة تتمّان على هذا الجهاز نفسه، بلا حساب ولا اشتراك. يُنزَّل محرك كل لغة مرة واحدة (من 80 إلى 130 م.ب) ثم يبقى محفوظاً.</p>
+        <p class="about">القراءة والترجمة تتمّان على هذا الجهاز نفسه، بلا حساب ولا اشتراك. يُنزَّل محرك كل لغة مرة واحدة (من 80 إلى 130 م.ب) ثم يبقى محفوظاً. <span id="relays" hidden>صفحة الفصل وصوره تصل عبر خدمات مفتوحة مثل Jina Reader وwsrv.nl.</span></p>
         <label class="files">
           <input id="files" type="file" multiple accept="image/*,.cbz,.zip" />
           <span>فتح صور أو ملف CBZ من الجهاز</span>
         </label>
+        <details>
+          <summary>موقع لا يفتح بالرابط؟</summary>
+          <p>هذا الزر يُحفظ في إشارات المتصفح مرة واحدة، ثم يُضغط داخل صفحة الفصل نفسها فتنتقل صورها إلى هنا.</p>
+          <p class="tools"><a id="bookmark">ترجمة بفقاعة</a> <button type="button" id="copy">نسخ الكود</button></p>
+          <p>على الكمبيوتر: سحب الزر إلى شريط الإشارات. على الهاتف: حفظ أي صفحة كإشارة، ثم تعديلها ولصق الكود مكان العنوان.</p>
+        </details>
         <section id="recent" hidden>
           <h2>آخر الفصول</h2>
           <ul></ul>

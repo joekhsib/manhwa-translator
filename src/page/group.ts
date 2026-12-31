@@ -9,7 +9,8 @@ const CREDIT = /https?:|www\.|\b[\w-]+\.(com|net|org|io|to|gg|me|co|xyz|site|fun
 
 const overlap = (a: number, aSize: number, b: number, bSize: number) => Math.min(a + aSize, b + bSize) - Math.max(a, b);
 
-function together(a: Line, b: Line): boolean {
+/** Whether two lines stack in one bubble, or, with `sideways`, are pieces of the same line. */
+function together(a: Line, b: Line, sideways: boolean): boolean {
   if (a.vertical !== b.vertical) return false;
   // Seen along the reading direction: size across it, position along it.
   const [sizeA, sizeB] = a.vertical ? [a.w, b.w] : [a.h, b.h];
@@ -17,9 +18,8 @@ function together(a: Line, b: Line): boolean {
   const size = Math.min(sizeA, sizeB);
   const across = a.vertical ? -overlap(a.x, a.w, b.x, b.w) : -overlap(a.y, a.h, b.y, b.h);
   const along = a.vertical ? overlap(a.y, a.h, b.y, b.h) : overlap(a.x, a.w, b.x, b.w);
-  if (across < size * 0.7 && along > 0.35 * Math.min(a.vertical ? a.h : a.w, b.vertical ? b.h : b.w)) return true;
-  // Two pieces of one line with a wide space between them.
-  return -across > size * 0.6 && -along < size * 0.8;
+  if (!sideways) return across < size * 0.7 && along > 0.35 * Math.min(a.vertical ? a.h : a.w, b.vertical ? b.h : b.w);
+  return -across > size * 0.6 && -along < size * 0.45;
 }
 
 function joinText(lines: Line[], language: string): string {
@@ -61,8 +61,17 @@ export function groupLines(all: Line[], language: string): Block[] {
   });
   const group = lines.map((_, index) => index);
   const root = (index: number): number => (group[index] === index ? index : (group[index] = root(group[index])));
-  for (let a = 0; a < lines.length; a++) {
-    for (let b = a + 1; b < lines.length; b++) if (together(lines[a], lines[b])) group[root(a)] = root(b);
+  // Lines stack first. Only then may two that are still alone join sideways:
+  // stacks that stand next to each other are separate bubbles.
+  for (const sideways of [false, true]) {
+    const sizes = new Map<number, number>();
+    if (sideways) for (let index = 0; index < lines.length; index++) sizes.set(root(index), (sizes.get(root(index)) ?? 0) + 1);
+    for (let a = 0; a < lines.length; a++) {
+      for (let b = a + 1; b < lines.length; b++) {
+        if (sideways && (sizes.get(a) !== 1 || sizes.get(b) !== 1)) continue;
+        if (together(lines[a], lines[b], sideways)) group[root(a)] = root(b);
+      }
+    }
   }
   const groups = new Map<number, Line[]>();
   lines.forEach((line, index) => groups.set(root(index), [...(groups.get(root(index)) ?? []), line]));

@@ -1,5 +1,5 @@
 import type { Config } from "@netlify/functions";
-import { extractChapter, type Chapter } from "../lib/extract.ts";
+import { extractChapter, isChallenge, type Chapter } from "../../shared/extract.ts";
 import { decodeHtml, FetchProblem, parseHttpUrl, readLimited, safeFetch, sniffImage } from "../lib/safe-fetch.ts";
 
 const MANGADEX = /^https:\/\/mangadex\.org\/chapter\/([0-9a-f-]{36})/i;
@@ -42,8 +42,7 @@ export default async (request: Request) => {
     const html = decodeHtml(bytes, type);
     const chapter = extractChapter(html, finalUrl);
     if (!chapter.images.length) {
-      const challenged = /cf-chl|challenge-platform|just a moment|captcha/i.test(html.slice(0, 20_000));
-      return Response.json({ error: challenged ? "site_refused" : "no_images" }, { status: 422 });
+      return Response.json({ error: isChallenge(html) ? "site_refused" : "no_images" }, { status: 422 });
     }
     return Response.json({ ...chapter, source: finalUrl });
   } catch (error) {
