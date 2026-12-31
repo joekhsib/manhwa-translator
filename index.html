@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>فقاعة: مترجم المانهوا</title>
+    <meta name="description" content="ترجمة فصول المانهوا والمانجا من أي لغة إلى العربية من خلال الرابط." />
+    <meta name="theme-color" content="#f2592e" />
+    <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/icon-192.png" />
+  </head>
+  <body>
+    <main id="home" class="home">
+      <header>
+        <p class="brand">فقاعة</p>
+        <h1>أي مانهوا، بالعربي</h1>
+      </header>
+
+      <form id="open" class="bubble">
+        <label for="url">رابط الفصل</label>
+        <div class="field">
+          <input id="url" name="url" type="url" inputmode="url" dir="ltr" required autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://" />
+          <button type="button" id="paste">لصق</button>
+        </div>
+        <div class="row">
+          <label for="language">لغة الفصل</label>
+          <select id="language"></select>
+        </div>
+        <button class="go">ترجمة الفصل</button>
+        <p id="problem" class="problem" role="alert" hidden></p>
+      </form>
+
+      <div class="below">
+        <p class="about">القراءة والترجمة تتمّان على هذا الجهاز نفسه، بلا حساب ولا اشتراك. يُنزَّل محرك كل لغة مرة واحدة (من 80 إلى 130 م.ب) ثم يبقى محفوظاً.</p>
+        <label class="files">
+          <input id="files" type="file" multiple accept="image/*,.cbz,.zip" />
+          <span>فتح صور أو ملف CBZ من الجهاز</span>
+        </label>
+        <section id="recent" hidden>
+          <h2>آخر الفصول</h2>
+          <ul></ul>
+        </section>
+      </div>
+    </main>
+
+    <main id="reader" class="reader" hidden>
+      <header class="bar">
+        <button type="button" id="back" aria-label="رجوع">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7" /></svg>
+        </button>
+        <div class="heading">
+          <p id="title"></p>
+          <p id="status" role="status"></p>
+        </div>
+        <button type="button" id="original" aria-pressed="false">الأصل</button>
+        <progress id="done" max="1" value="0" aria-label="تقدّم الترجمة"></progress>
+      </header>
+      <p id="trouble" class="trouble" role="alert" hidden><span></span> <button type="button" id="retry">إعادة المحاولة</button></p>
+      <div id="strip" class="strip"></div>
+      <nav id="chapters" hidden>
+        <a id="next">الفصل التالي</a>
+        <a id="previous">الفصل السابق</a>
+      </nav>
+      <div id="line" class="line" role="dialog" aria-label="النص الأصلي" hidden>
+        <p class="source" dir="auto"></p>
+        <p class="target"></p>
+        <button type="button" aria-label="إغلاق">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+        </button>
+      </div>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,45 @@
+{
+  "name": "manhwa-translator",
+  "version": "1.0.0",
+  "description": "Translates manhwa chapters from any language into Arabic, on the device",
+  "scripts": {
+    "build": "node scripts/prepare-engine.mjs && vite build",
+    "start": "npm run build && tsx scripts/serve.ts",
+    "check": "tsc",
+    "test": "tsx --test tests/*.test.ts",
+    "update-models": "node scripts/update-translation-models.mjs"
+  },
+  "dependencies": {
+    "@anylang/bergamot-wasm": "1.0.0",
+    "@deepailab/ocr-recognizer-ko": "3.10.0",
+    "@fontsource-variable/readex-pro": "^6.0.2",
+    "@fontsource/baloo-bhaijaan-2": "^6.0.2",
+    "@img-text-selection/model-ppocrv6-small": "1.1.0",
+    "@netlify/functions": "^7.1.1",
+    "@tesseract.js-data/ell": "1.0.0",
+    "@tesseract.js-data/hin": "1.0.0",
+    "@tesseract.js-data/rus": "1.0.0",
+    "@tesseract.js-data/tha": "1.0.0",
+    "@tesseract.js-data/ukr": "1.0.0",
+    "@tesseract.js-data/vie": "1.0.0",
+    "cheerio": "^1.2.0",
+    "eld": "2.1.1",
+    "fflate": "^0.8.4",
+    "onnxruntime-web": "1.31.1",
+    "tesseract.js": "7.0.0",
+    "undici": "^8.14.1"
+  },
+  "devDependencies": {
+    "@fontsource/bangers": "^6.0.2",
+    "@fontsource/comic-neue": "^6.0.0",
+    "@fontsource/noto-sans-jp": "^6.0.1",
+    "@fontsource/noto-sans-kr": "^6.0.1",
+    "@fontsource/noto-sans-sc": "^6.0.1",
+    "@types/node": "^26.6.12",
+    "tsx": "^4.23.18",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  },
+  "private": true,
+  "type": "module"
+}
