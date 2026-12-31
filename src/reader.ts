@@ -9,6 +9,7 @@ export interface ReaderEvents {
   progress(state: { done: number; total: number; complete: boolean; found: number }): void;
   language(code: string): void;
   tapped(original: string, arabic: string): void;
+  firstImage(image: HTMLImageElement): void;
   failed(error: unknown): void;
 }
 
@@ -71,6 +72,7 @@ export class Reader {
         // Rounding can leave a hairline between two images: each reaches a pixel under the next.
         image.style.transform = `scaleY(${1 + (0.0025 * image.naturalWidth) / image.naturalHeight})`;
         this.root.insertBefore(image, this.letters);
+        if (!this.strip.width) this.events.firstImage(image);
       } else {
         const note = document.createElement("p");
         note.className = "missing";

@@ -14,9 +14,9 @@
   <body>
     <main id="home" class="home">
       <header>
-        <img class="logo" src="/logo.svg" alt="" width="66" height="88" />
-        <p class="brand">فقاعة</p>
-        <h1>أي مانهوا، بالعربي</h1>
+        <img class="logo" src="/logo.svg" alt="" width="96" height="128" />
+        <h1>فقاعة</h1>
+        <p>أي مانهوا، بالعربي</p>
       </header>
 
       <form id="open" class="bubble">
@@ -25,31 +25,39 @@
           <input id="url" name="url" type="url" inputmode="url" dir="ltr" required autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://" />
           <button type="button" id="paste">لصق</button>
         </div>
+        <p id="problem" class="problem" role="alert" hidden></p>
+        <button class="go"><span>ترجمة الفصل</span></button>
         <div class="row">
           <label for="language">لغة الفصل</label>
           <select id="language"></select>
         </div>
-        <button class="go">ترجمة الفصل</button>
-        <p id="problem" class="problem" role="alert" hidden></p>
       </form>
 
-      <div class="below">
-        <p class="about">القراءة والترجمة تتمّان على هذا الجهاز نفسه، بلا حساب ولا اشتراك. يُنزَّل محرك كل لغة مرة واحدة (من 80 إلى 130 م.ب) ثم يبقى محفوظاً. <span id="relays" hidden>صفحة الفصل وصوره تصل عبر خدمات مفتوحة مثل Jina Reader وwsrv.nl.</span></p>
-        <label class="files">
+      <section id="recent" hidden>
+        <h2>آخر الفصول</h2>
+        <ul></ul>
+      </section>
+
+      <div class="ways">
+        <label class="way">
           <input id="files" type="file" multiple accept="image/*,.cbz,.zip" />
-          <span>فتح صور أو ملف CBZ من الجهاز</span>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5A1.5 1.5 0 0 1 5.5 4h13A1.5 1.5 0 0 1 20 5.500v13a1.5 1.5 0 0 1-1.5 1.500h-13A1.5 1.5 0 0 1 4 18.500zM4 16l4.5-4.5 4 4 2.5-2.5 5 5M15.5 8.500h.01" /></svg>
+          <span>صور أو ملف CBZ<small>من الجهاز</small></span>
         </label>
-        <details>
-          <summary>موقع لا يفتح بالرابط؟</summary>
-          <p>هذا الزر يُحفظ في إشارات المتصفح مرة واحدة، ثم يُضغط داخل صفحة الفصل نفسها فتنتقل صورها إلى هنا.</p>
-          <p class="tools"><a id="bookmark">ترجمة بفقاعة</a> <button type="button" id="copy">نسخ الكود</button></p>
-          <p>على الكمبيوتر: سحب الزر إلى شريط الإشارات. على الهاتف: حفظ أي صفحة كإشارة، ثم تعديلها ولصق الكود مكان العنوان.</p>
-        </details>
-        <section id="recent" hidden>
-          <h2>آخر الفصول</h2>
-          <ul></ul>
-        </section>
+        <button type="button" id="browse" class="way" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.500a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17zM3.5 12h17M12 3.500c2.5 2.5 3.5 5.3 3.5 8.500s-1 6-3.5 8.500c-2.5-2.5-3.5-5.3-3.5-8.500s1-6 3.5-8.500z" /></svg>
+          <span>تصفّح موقع<small>واختيار الفصل منه</small></span>
+        </button>
       </div>
+
+      <details id="elsewhere">
+        <summary>موقع لا يفتح بالرابط؟</summary>
+        <p>هذا الزر يُحفظ في إشارات المتصفح مرة واحدة، ثم يُضغط داخل صفحة الفصل نفسها فتنتقل صورها إلى هنا.</p>
+        <p class="tools"><a id="bookmark">ترجمة بفقاعة</a> <button type="button" id="copy">نسخ الكود</button></p>
+        <p>على الكمبيوتر: سحب الزر إلى شريط الإشارات. على الهاتف: حفظ أي صفحة كإشارة، ثم تعديلها ولصق الكود مكان العنوان.</p>
+      </details>
+
+      <p class="about">الترجمة تتم على هذا الجهاز، بلا حساب ولا اشتراك. يُنزَّل محرك كل لغة مرة واحدة (<span id="size"></span>). <span id="relays" hidden>صفحة الفصل وصوره تصل عبر خدمات مفتوحة مثل Jina Reader وwsrv.nl.</span> <a href="licenses.txt">التراخيص</a></p>
     </main>
 
     <main id="reader" class="reader" hidden>
@@ -61,15 +69,28 @@
           <p id="title"></p>
           <p id="status" role="status"></p>
         </div>
-        <button type="button" id="original" aria-pressed="false">الأصل</button>
+        <button type="button" id="original" class="switch" role="switch" aria-checked="false" aria-label="عرض النص الأصلي"><span>عربي</span><span>أصل</span></button>
         <progress id="done" max="1" value="0" aria-label="تقدّم الترجمة"></progress>
       </header>
       <p id="trouble" class="trouble" role="alert" hidden><span></span> <button type="button" id="retry">إعادة المحاولة</button></p>
       <div id="strip" class="strip"></div>
-      <nav id="chapters" hidden>
-        <a id="next">الفصل التالي</a>
-        <a id="previous">الفصل السابق</a>
-      </nav>
+      <div id="end" class="end">
+        <img src="/logo.svg" alt="" width="54" height="72" />
+        <p>نهاية الفصل</p>
+        <nav>
+          <a id="next">الفصل التالي</a>
+          <a id="previous">الفصل السابق</a>
+          <button type="button" id="again">فصل آخر</button>
+        </nav>
+      </div>
+      <div id="setup" class="setup" hidden>
+        <img src="/logo.svg" alt="" width="42" height="56" />
+        <div>
+          <p>تجهيز المترجم لأول مرة</p>
+          <progress max="1" value="0" aria-label="تنزيل المترجم"></progress>
+          <p class="amount"></p>
+        </div>
+      </div>
       <div id="line" class="line" role="dialog" aria-label="النص الأصلي" hidden>
         <p class="source" dir="auto"></p>
         <p class="target"></p>
@@ -78,6 +99,7 @@
         </button>
       </div>
     </main>
+    <p id="outdated" class="outdated" hidden>يحتاج التطبيق إلى تحديث محرك المتصفح في الهاتف: «Android System WebView» أو «Chrome» من متجر Google Play.</p>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

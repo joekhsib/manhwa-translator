@@ -1,8 +1,7 @@
 name: Publish to GitHub Pages
 
+# Started by hand from the Actions tab, once Pages is switched on in the settings.
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:

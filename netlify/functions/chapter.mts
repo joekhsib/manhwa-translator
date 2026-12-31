@@ -1,31 +1,19 @@
 import type { Config } from "@netlify/functions";
-import { extractChapter, isChallenge, type Chapter } from "../../shared/extract.ts";
+import { extractChapter, isChallenge } from "../../shared/extract.ts";
+import { mangadexChapter } from "../../shared/mangadex.ts";
 import { decodeHtml, FetchProblem, parseHttpUrl, readLimited, safeFetch, sniffImage } from "../lib/safe-fetch.ts";
 
-const MANGADEX = /^https:\/\/mangadex\.org\/chapter\/([0-9a-f-]{36})/i;
-
-async function mangadex(id: string): Promise<Chapter> {
-  const json = async (path: string) => {
-    const { response } = await safeFetch(`https://api.mangadex.org${path}`, { accept: "application/json", json: true });
-    return JSON.parse(Buffer.from(await readLimited(response, 2_000_000)).toString("utf8"));
-  };
-  const [server, info] = await Promise.all([json(`/at-home/server/${id}`), json(`/chapter/${id}?includes[]=manga`)]);
-  const attributes = info.data?.attributes ?? {};
-  const manga = info.data?.relationships?.find((entry: any) => entry.type === "manga")?.attributes?.title ?? {};
-  return {
-    title: [Object.values(manga)[0], attributes.chapter && `Ch. ${attributes.chapter}`].filter(Boolean).join(" – "),
-    images: server.chapter.data.map((file: string) => `${server.baseUrl}/data/${server.chapter.hash}/${file}`),
-    next: null,
-    prev: null,
-  };
-}
+const getJson = async (address: string) => {
+  const { response } = await safeFetch(address, { accept: "application/json", json: true });
+  return JSON.parse(Buffer.from(await readLimited(response, 2_000_000)).toString("utf8"));
+};
 
 export default async (request: Request) => {
   const input = new URL(request.url).searchParams.get("url") ?? "";
   try {
     const url = parseHttpUrl(input.trim());
-    const id = MANGADEX.exec(url.href)?.[1];
-    if (id) return Response.json({ ...(await mangadex(id)), source: url.href });
+    const mangadex = await mangadexChapter(url.href, getJson);
+    if (mangadex) return Response.json({ ...mangadex, source: url.href });
 
     const { response, url: finalUrl } = await safeFetch(url.href, {
       accept: "text/html,application/xhtml+xml,image/avif,image/webp,*/*;q=0.8",

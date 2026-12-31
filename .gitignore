@@ -5,3 +5,7 @@ dist
 test-output
 public/engine
 public/models
+android/build
+*.keystore
+*.keystore.password
+public/licenses.txt

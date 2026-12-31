@@ -7,7 +7,7 @@ const PAGES_POLICY =
 
 export default defineConfig(({ mode }) => ({
   base: mode === "pages" ? process.env.PAGES_BASE || "/" : "/",
-  define: { "import.meta.env.VITE_HOST": JSON.stringify(mode === "pages" ? "pages" : "netlify") },
+  define: { "import.meta.env.VITE_HOST": JSON.stringify(mode === "pages" || mode === "android" ? mode : "netlify") },
   worker: { format: "es" },
   build: { target: "es2022", chunkSizeWarningLimit: 4000 },
   plugins: [

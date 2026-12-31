@@ -8,15 +8,16 @@ import { makeCanvas } from "./page/strip.ts";
 
 const TESSERACT: Record<string, string> = { ru: "rus", uk: "ukr", th: "tha", vi: "vie", hi: "hin", el: "ell" };
 
-type ProgressListener = (loaded: number) => void;
-const received = new Map<string, number>();
+type ProgressListener = (loaded: number, total: number) => void;
+const received = new Map<string, [number, number]>();
 let listener: ProgressListener = () => {};
 export function onDownload(callback: ProgressListener): void {
   listener = callback;
 }
-function noteProgress([key, loaded]: [string, number, number]): void {
-  received.set(key, loaded);
-  listener([...received.values()].reduce((sum, value) => sum + value, 0));
+function noteProgress([key, loaded, total]: [string, number, number]): void {
+  received.set(key, [loaded, total]);
+  const files = [...received.values()];
+  listener(files.reduce((sum, file) => sum + file[0], 0), files.reduce((sum, file) => sum + file[1], 0));
 }
 
 function caller<Request extends { id: number }, Reply extends object>(create: () => Worker) {

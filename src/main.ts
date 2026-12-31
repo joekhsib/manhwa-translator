@@ -3,7 +3,7 @@ import "@fontsource/baloo-bhaijaan-2/latin-600.css";
 import "@fontsource/baloo-bhaijaan-2/arabic-800.css";
 import "@fontsource-variable/readex-pro/wght.css";
 import "./style.css";
-import { BASE, bookmark, handedChapter, imageAddresses, isolate, ON_PAGES, openChapterPage } from "./backend.ts";
+import { BASE, bookmark, handedChapter, HOST, imageAddresses, isolate, openChapterPage, readPage, type Opened } from "./backend.ts";
 import { onDownload } from "./engines.ts";
 import { openFiles } from "./files.ts";
 import { Reader } from "./reader.ts";
@@ -23,12 +23,20 @@ const PROBLEMS: Record<string, string> = {
   too_large: "الصفحة أكبر من المسموح.",
   unreachable: "تعذّر الوصول إلى الموقع. ربما يكون متوقفاً الآن.",
   relays_down: "خدمات جلب الصفحات لا تستجيب الآن. البديل: زر المتصفح في الأسفل، أو إعادة المحاولة لاحقاً.",
+  in_browser: "هذا الموقع يحتاج إلى متصفح: يُفتح الفصل فيه ثم يُضغط زر «ترجمة هذا الفصل».",
   offline: "لا يوجد اتصال بالإنترنت.",
   bad_files: "لا توجد صور في هذه الملفات.",
 };
 
 interface Opening { title: string; images: string[][]; next: string | null; prev: string | null }
-interface Recent { title: string; url: string }
+declare global {
+  interface Window {
+    /** Present in the phone app only. */
+    Foqaa?: { browse(address: string): void; clipboard(): string };
+    receivePage?: (url: string, html: string) => void;
+  }
+}
+interface Recent { title: string; url: string; cover?: string }
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const home = $("home");
@@ -88,12 +96,21 @@ function showRecent(): void {
   const section = $("recent");
   section.hidden = !recent.length;
   section.querySelector("ul")!.replaceChildren(
-    ...recent.map(({ title, url }) => {
+    ...recent.map(({ title, url, cover }) => {
       const item = document.createElement("li");
       const link = document.createElement("a");
       link.href = addressOf(url);
-      link.dir = "auto";
-      link.textContent = title || url;
+      const picture = document.createElement("div");
+      picture.className = "cover";
+      const image = new Image();
+      image.alt = "";
+      image.src = cover ?? `${BASE}logo.svg`;
+      if (!cover) image.className = "blank";
+      picture.append(image);
+      const name = document.createElement("span");
+      name.dir = "auto";
+      name.textContent = title || url;
+      link.append(picture, name);
       item.append(link);
       return item;
     }),
@@ -113,26 +130,40 @@ async function openLink(text: string, push: boolean): Promise<void> {
   input.value = url;
   showProblem(null);
   go.disabled = true;
-  go.textContent = "جارٍ فتح الفصل…";
+  go.firstElementChild!.textContent = "جارٍ فتح الفصل…";
   try {
     const chapter = await openChapterPage(url);
     if (current !== request) return;
-    if ("error" in chapter) return showProblem(chapter.error);
-    if (push) history.pushState(null, "", addressOf(url));
-    const recent = remember.read<Recent[]>("recent", []).filter((entry) => entry.url !== url);
-    remember.write("recent", [{ title: chapter.title, url }, ...recent].slice(0, 8));
-    openChapter({ ...chapter, images: chapter.images.map((image) => imageAddresses(image, chapter.source)) });
+    // On the phone, a site that wants a real browser gets one.
+    if (HOST === "android" && "error" in chapter && /site_refused|no_images/.test(chapter.error)) {
+      showProblem("in_browser");
+      return window.Foqaa?.browse(url);
+    }
+    showOpened(chapter, url, push);
   } catch {
     if (current === request) showProblem(navigator.onLine ? "unreachable" : "offline");
   } finally {
     if (current === request) {
       go.disabled = false;
-      go.textContent = "ترجمة الفصل";
+      go.firstElementChild!.textContent = "ترجمة الفصل";
     }
   }
 }
 
-function openChapter(chapter: Opening): void {
+function showOpened(chapter: Opened, url: string, push: boolean): void {
+  if ("error" in chapter) return showProblem(chapter.error);
+  if (push) history.pushState(null, "", addressOf(url));
+  const recent = remember.read<Recent[]>("recent", []).filter((entry) => entry.url !== url);
+  const latest: Recent = { title: chapter.title, url };
+  const save = () => remember.write("recent", [latest, ...recent].slice(0, 10));
+  save();
+  openChapter({ ...chapter, images: chapter.images.map((image) => imageAddresses(image, chapter.source)) }, (cover) => {
+    latest.cover = cover;
+    save();
+  });
+}
+
+function openChapter(chapter: Opening, onCover: (cover: string) => void = () => {}): void {
   home.hidden = true;
   readerView.hidden = false;
   readerView.classList.remove("hide-bar");
@@ -150,9 +181,6 @@ function openChapter(chapter: Opening): void {
     link.hidden = !url;
     link.href = url ? addressOf(url) : "";
   }
-  $("chapters").hidden = !chapter.next && !chapter.prev;
-
-  let downloaded = 0;
   let started = false;
   let name = language.value === "auto" ? "" : LANGUAGES[language.value];
   const say = (state: { done: number; total: number; complete: boolean; found: number }) => {
@@ -162,17 +190,22 @@ function openChapter(chapter: Opening): void {
     readerView.classList.toggle("finished", finished);
     if (finished) status.textContent = state.found ? `اكتملت الترجمة${name && ` من ${name}`}` : "لم يظهر نص للترجمة في هذا الفصل";
     else if (started) status.textContent = `تُرجم ${state.done} من ${state.total}${state.complete ? "" : "+"} مقطعاً`;
-    else if (!downloaded) status.textContent = "جارٍ تجهيز المحرك…";
+    else status.textContent = "جارٍ التجهيز…";
+    if (started) setup.hidden = true;
   };
-  onDownload((bytes) => {
-    downloaded = bytes;
-    if (!started) status.textContent = `تنزيل المحرك لأول مرة: ${(bytes / 1e6).toFixed(0)} م.ب`;
+  const setup = $("setup");
+  setup.hidden = true;
+  onDownload((loaded, total) => {
+    setup.hidden = started || loaded === total;
+    setup.querySelector("progress")!.value = loaded / total;
+    setup.querySelector(".amount")!.textContent = `${(loaded / 1e6).toFixed(0)} من ${(total / 1e6).toFixed(0)} م.ب، ثم يبقى محفوظاً`;
   });
 
   reader = new Reader(strip, chapter.images, language.value, {
     progress: say,
     language: (code) => (name = LANGUAGES[code] ?? ""),
     tapped: openLine,
+    firstImage: (image) => onCover(coverOf(image)),
     failed: (error) => {
       console.error(error);
       const trouble = $("trouble");
@@ -185,9 +218,17 @@ function openChapter(chapter: Opening): void {
   reader.start();
 }
 
+/** A small picture of the chapter's opening for the home screen. */
+function coverOf(image: HTMLImageElement): string {
+  const canvas = document.createElement("canvas");
+  [canvas.width, canvas.height] = [216, 304];
+  const scale = Math.max(216 / image.naturalWidth, 304 / image.naturalHeight);
+  canvas.getContext("2d")!.drawImage(image, (216 - image.naturalWidth * scale) / 2, 0, image.naturalWidth * scale, image.naturalHeight * scale);
+  return canvas.toDataURL("image/jpeg", 0.6);
+}
+
 function setOriginal(show: boolean): void {
-  original.setAttribute("aria-pressed", String(show));
-  original.textContent = show ? "العربية" : "الأصل";
+  original.setAttribute("aria-checked", String(show));
   strip.classList.toggle("show-original", show);
 }
 function openLine(source: string, target: string): void {
@@ -205,10 +246,10 @@ form.addEventListener("submit", (event) => {
   void openLink(input.value, true);
 });
 input.addEventListener("input", () => showProblem(null));
-$("paste").hidden = !navigator.clipboard?.readText;
+$("paste").hidden = !window.Foqaa && !navigator.clipboard?.readText;
 $("paste").addEventListener("click", async () => {
   try {
-    input.value = linkIn(await navigator.clipboard.readText());
+    input.value = linkIn(window.Foqaa ? window.Foqaa.clipboard() : await navigator.clipboard.readText());
   } catch {
     // The person said no to clipboard access.
   }
@@ -229,11 +270,14 @@ $<HTMLInputElement>("files").addEventListener("change", async ({ currentTarget }
   openChapter({ title: files.length === 1 ? files[0].name.replace(/\.\w+$/, "") : "صور من الجهاز", images: objectUrls.map((url) => [url]), next: null, prev: null });
 });
 
-original.addEventListener("click", () => setOriginal(original.getAttribute("aria-pressed") !== "true"));
-$("back").addEventListener("click", () => {
-  history.pushState(null, "", BASE);
-  showHome();
-});
+original.addEventListener("click", () => setOriginal(original.getAttribute("aria-checked") !== "true"));
+for (const id of ["back", "again"]) {
+  $(id).addEventListener("click", () => {
+    history.pushState(null, "", BASE);
+    showHome();
+    window.scrollTo(0, 0);
+  });
+}
 $("retry").addEventListener("click", () => {
   $("trouble").hidden = true;
   reader?.resume();
@@ -242,7 +286,7 @@ $("line").querySelector("button")!.addEventListener("click", closeLine);
 document.addEventListener("keydown", (event) => event.key === "Escape" && closeLine());
 
 document.addEventListener("click", (event) => {
-  const link = (event.target as Element).closest<HTMLAnchorElement>("#recent a, #chapters a");
+  const link = (event.target as Element).closest<HTMLAnchorElement>("#recent a, #end a");
   if (!link || event.metaKey || event.ctrlKey || event.shiftKey) return;
   event.preventDefault();
   void openLink(new URL(link.href).searchParams.get("url")!, true);
@@ -256,6 +300,8 @@ window.addEventListener("scroll", () => {
   lastScroll = top;
 }, { passive: true });
 
+// Container units, :has() and module workers all arrived by Chromium 105 and Safari 16.
+$("outdated").hidden = CSS.supports("width", "1cqw") && CSS.supports("selector(:has(a))");
 const button = $<HTMLAnchorElement>("bookmark");
 button.href = bookmark();
 button.addEventListener("click", (event) => event.preventDefault());
@@ -276,5 +322,17 @@ function route(): void {
   else showHome();
 }
 window.addEventListener("popstate", route);
-$("relays").hidden = !ON_PAGES;
+$("relays").hidden = HOST !== "pages";
+$("size").textContent = HOST === "android" ? "من 25 إلى 65 م.ب" : "من 80 إلى 130 م.ب";
+$("elsewhere").hidden = HOST === "android";
+$("browse").hidden = HOST !== "android";
+$("browse").addEventListener("click", () => window.Foqaa?.browse(linkIn(input.value) || "https://www.google.com/"));
+// The phone's site browser hands over the page that is open in it.
+window.receivePage = async (url, html) => {
+  request++;
+  showHome();
+  input.value = url;
+  showProblem(null);
+  showOpened(await readPage(html, url), url, true);
+};
 void isolate().then(route);

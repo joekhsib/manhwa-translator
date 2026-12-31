@@ -1,10 +1,12 @@
-// Where chapters, images and translation models come from. With the Netlify
-// functions, from the app's own server. On a host that only serves files, such
-// as GitHub Pages, the models are published next to the app, and pages of other
-// sites arrive through two open relays, because browsers may not read them directly.
+// Where chapters, images and translation models come from:
+// - netlify: from the app's own functions.
+// - pages: a host that only serves files, such as GitHub Pages. The models are
+//   published next to the app, and pages of other sites arrive through open
+//   relays, because browsers may not read them directly.
+// - android: the phone app answers the same kind of addresses itself.
 import type { Chapter } from "../shared/extract.ts";
 
-export const ON_PAGES = import.meta.env.VITE_HOST === "pages";
+export const HOST: "netlify" | "pages" | "android" = import.meta.env.VITE_HOST;
 export const BASE = import.meta.env.BASE_URL;
 
 export type Opened = (Chapter & { source: string }) | { error: string };
@@ -19,7 +21,7 @@ const PAGE_RELAYS: ((url: string) => [string, RequestInit?])[] = [
 const IMAGE_RELAY = "https://wsrv.nl/?url=";
 
 export async function openChapterPage(url: string): Promise<Opened> {
-  if (!ON_PAGES) return (await fetch(`/api/chapter?url=${encodeURIComponent(url)}`)).json();
+  if (HOST === "netlify") return (await fetch(`/api/chapter?url=${encodeURIComponent(url)}`)).json();
 
   let page: URL;
   try {
@@ -29,6 +31,8 @@ export async function openChapterPage(url: string): Promise<Opened> {
   }
   if (!/^https?:$/.test(page.protocol) || !page.hostname.includes(".")) return { error: "bad_url" };
   if (/\.(jpe?g|png|webp|avif)$/i.test(page.pathname)) return { title: "", images: [page.href], next: null, prev: null, source: page.href };
+
+  if (HOST === "android") return openOnPhone(page.href);
 
   const { extractChapter, isChallenge } = await import("../shared/extract.ts");
   let error = "relays_down";
@@ -48,15 +52,37 @@ export async function openChapterPage(url: string): Promise<Opened> {
   return { error };
 }
 
+async function openOnPhone(url: string): Promise<Opened> {
+  const get = (address: string) => fetch(`/api/page?url=${encodeURIComponent(address)}`);
+  const { mangadexChapter } = await import("../shared/mangadex.ts");
+  const mangadex = await mangadexChapter(url, async (address) => (await get(address)).json());
+  if (mangadex) return { ...mangadex, source: url };
+
+  const response = await get(url);
+  const source = response.headers.get("x-final-url") ?? url;
+  if (response.headers.get("x-type")?.startsWith("image/")) return { title: "", images: [source], next: null, prev: null, source };
+  if (response.status === 404 || response.status === 410) return { error: "not_found" };
+  if (response.status === 502) return { error: "unreachable" };
+  return response.ok ? readPage(await response.text(), source) : { error: "site_refused" };
+}
+
+/** Finds the chapter in a page that is already here, such as one from the phone's site browser. */
+export async function readPage(html: string, source: string): Promise<Opened> {
+  const { extractChapter, isChallenge } = await import("../shared/extract.ts");
+  const chapter = extractChapter(html, source);
+  return chapter.images.length ? { ...chapter, source } : { error: isChallenge(html) ? "site_refused" : "no_images" };
+}
+
 /** The addresses to try for one page image, in order. */
 export function imageAddresses(image: string, from: string): string[] {
-  if (!ON_PAGES) return [`/api/image?url=${encodeURIComponent(image)}&from=${encodeURIComponent(from)}`];
+  if (HOST !== "pages") return [`/api/image?url=${encodeURIComponent(image)}&from=${encodeURIComponent(from)}`];
   // Some sites let any page read their images. The relay is for the rest.
   return [image, IMAGE_RELAY + encodeURIComponent(image)];
 }
 
 export function modelAddresses(path: string, size: number): string[] {
-  if (ON_PAGES) return [`${BASE}${path}`];
+  if (HOST === "pages") return [`${BASE}${path}`];
+  if (HOST === "android") return [`/api/model?path=${encodeURIComponent(path)}`];
   return Array.from({ length: Math.ceil(size / PART_SIZE) }, (_, part) => `/api/model?path=${encodeURIComponent(path)}&part=${part}`);
 }
 
@@ -65,7 +91,7 @@ export function modelAddresses(path: string, size: number): string[] {
  * isolation headers. GitHub Pages can't send them, so a service worker adds them.
  */
 export async function isolate(): Promise<void> {
-  if (!ON_PAGES || crossOriginIsolated || !("serviceWorker" in navigator)) return;
+  if (HOST !== "pages" || crossOriginIsolated || !("serviceWorker" in navigator)) return;
   try {
     await navigator.serviceWorker.register(`${BASE}isolate.js`, { scope: BASE });
     await navigator.serviceWorker.ready;

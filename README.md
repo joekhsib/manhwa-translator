@@ -16,9 +16,17 @@ npm start
 
 ثم فتح <http://localhost:8888>.
 
+## تطبيق أندرويد
+
+`android/build.sh` يبني ملف `android/build/foqaa.apk` بأدوات أندرويد مباشرة، دون Gradle. يحتاج JDK 17 أو أحدث، ومتغير `ANDROID_HOME` يشير إلى حزمة أندرويد وفيها `platforms;android-35` و`build-tools;35.0.1`.
+
+التطبيق يعرض الواجهة نفسها من داخله، ويجلب صفحات الفصول وصورها من الهاتف مباشرة، فلا يحتاج خادماً ولا خدمات وسيطة. وللمواقع التي تطلب متصفحاً حقيقياً فيه متصفح داخلي بزر «ترجمة هذا الفصل».
+
+يُوقَّع الملف بالمفتاح `android/release.keystore`، ويُنشأ هو وكلمة مروره (`release.keystore.password`) عند أول بناء، ولا يُرفعان إلى المستودع. تحديث نسخة مثبّتة يحتاج المفتاح نفسه ورقماً أعلى: `CODE=2 NAME=1.1 android/build.sh`.
+
 ## النشر
 
-**GitHub Pages:** من Settings ثم Pages، اختيار «GitHub Actions» في خانة Source. بعدها ينشر `.github/workflows/pages.yml` التطبيق مع كل تعديل على `main`، على العنوان `https://<الحساب>.github.io/manhwa-translator/`.
+**GitHub Pages:** من Settings ثم Pages، اختيار «GitHub Actions» في خانة Source. بعدها يُشغَّل «Publish to GitHub Pages» من تبويب Actions، فينشر التطبيق على العنوان `https://<الحساب>.github.io/manhwa-translator/`.
 
 **Netlify:** تكفي الإعدادات الموجودة في `netlify.toml`.
 

@@ -26,10 +26,16 @@ export function prepareSource(text: string): string {
   );
 }
 
-// Phrases the engine gets wrong because they belong to games, a staple of the genre.
+// Phrases the engine gets wrong. The first two belong to games, a staple of the genre.
 const ENGLISH_FIXES: [RegExp, string][] = [
   [/(^|[.!?]\s+)(?:[^.!?]*\blevels?\b[^.!?]*\b(?:up|risen|rose|raised|increased)\b|[^.!?]*\blevell?ed up\b)/gi, "$1Your level has increased"],
   [/\bquest\b/gi, "mission"],
+  // Read word by word, these come out as "mothers of God" and the like.
+  [/\b(?:fairy )?godmother(s?)\b/gi, "aunt$1"],
+  [/\bgodson(s?)\b/gi, "adopted son$1"],
+  [/\bgoddaughter(s?)\b/gi, "adopted daughter$1"],
+  [/\bgod(?:child|children)\b/gi, "adopted child"],
+  [/\bgodparents\b/gi, "guardians"],
 ];
 
 export function repairEnglish(text: string): string {

@@ -1,5 +1,7 @@
 // Downloads engine files once and keeps them on the device.
 
+import { HOST } from "./backend.ts";
+
 export type Progress = (key: string, loaded: number, total: number) => void;
 
 const CACHE = "engine-1";
@@ -25,6 +27,9 @@ async function readAll(response: Response, onBytes: (count: number) => void): Pr
 
 /** Fetches `parts` in order as one file, from the device when it is already there. */
 export async function download(key: string, parts: string[], size: number | null, progress: Progress): Promise<ArrayBuffer> {
+  // The phone app carries these files itself: nothing to download or keep.
+  if (HOST === "android" && !parts[0].startsWith("/api/")) return (await fetch(parts[0])).arrayBuffer();
+
   const cache = await openCache();
   const cached = await cache?.match(parts[0]);
   if (cached) return cached.arrayBuffer();

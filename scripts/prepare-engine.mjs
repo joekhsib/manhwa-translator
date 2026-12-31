@@ -27,6 +27,25 @@ for (const [source, target] of Object.entries(copies)) await copyFile(from(sourc
 await writeFile(`${out}/read-general.json`, await readFile(from(`${general}/dictionary.json`)));
 await writeFile(`${out}/read-korean.json`, JSON.stringify(charactersOf(await readFile(from(korean)))));
 
+// The licences of everything the app carries, for its own licences page.
+const licences = [
+  ["PP-OCRv6 and PP-OCRv5 text recognition models, PaddlePaddle Authors (Apache-2.0)", `${general}/LICENSE`],
+  ["ONNX conversion of the Korean model, RapidAI (Apache-2.0)", "@deepailab/ocr-recognizer-ko/NOTICE"],
+  ["ONNX Runtime Web, Microsoft (MIT)", null, "https://github.com/microsoft/onnxruntime/blob/main/LICENSE"],
+  ["Tesseract.js and Tesseract (Apache-2.0)", "tesseract.js/LICENSE.md"],
+  ["Bergamot translator (MPL-2.0), source: https://github.com/browsermt/bergamot-translator", "@anylang/bergamot-wasm/LICENSE"],
+  ["Firefox Translations models, Mozilla (MPL-2.0)", null, "https://github.com/mozilla/translations"],
+  ["Efficient language detector, Nito T.M. (Apache-2.0)", "eld/LICENSE"],
+  ["cheerio (MIT)", "cheerio/LICENSE"],
+  ["fflate (MIT)", "fflate/LICENSE"],
+  ["Baloo Bhaijaan 2 font (OFL-1.1)", "@fontsource/baloo-bhaijaan-2/LICENSE"],
+  ["Readex Pro font (OFL-1.1)", "@fontsource-variable/readex-pro/LICENSE"],
+];
+const pages = await Promise.all(
+  licences.map(async ([name, file, link]) => `${name}\n${"=".repeat(70)}\n\n${file ? await readFile(from(file), "utf8") : link}\n`),
+);
+await writeFile(`${root}/public/licenses.txt`, pages.join("\n\n"));
+
 /** Reads the "character" entry from the metadata of an ONNX file (protobuf field 14 of ModelProto). */
 function charactersOf(bytes) {
   let at = 0;

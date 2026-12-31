@@ -76,6 +76,12 @@ test("words the engine gave back untranslated are not shown", () => {
   assert.equal(finishArabic("واحد 个节 خطير", "x"), "واحد خطير");
 });
 
+test("godparents are not read literally", () => {
+  assert.equal(repairEnglish("But, godmothers..."), "But, aunts...");
+  assert.equal(repairEnglish("You are my godson."), "You are my adopted son.");
+  assert.equal(repairEnglish("Oh my god!"), "Oh my god!");
+});
+
 test("credits, addresses, numbers and Arabic are left alone", () => {
   const texts = ["READ AT EXAMPLESCANS.COM", "Join our Discord", "123", "?!", "مرحبا بكم"];
   assert.deepEqual(groupLines(texts.map((text, index) => line(text, 0, index * 200, 200, 30)), "en"), []);

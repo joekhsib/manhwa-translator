@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="name">فقاعة</string>
+    <string name="translate">ترجمة هذا الفصل</string>
+    <string name="close">إغلاق</string>
+    <string name="reading">لحظة…</string>
+    <color name="ink">#FF0D0D0D</color>
+    <style name="App" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/ink</item>
+        <item name="android:statusBarColor">@color/ink</item>
+        <item name="android:navigationBarColor">@color/ink</item>
+        <item name="android:colorAccent">#FFFFFFFF</item>
+    </style>
+</resources>
