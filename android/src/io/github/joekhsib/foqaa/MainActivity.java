@@ -48,7 +48,7 @@ public final class MainActivity extends Activity {
     // Reserved by Google for pages that an app serves to itself.
     private static final String HOST = "appassets.androidplatform.net";
     private static final String HOME = "https://" + HOST + "/";
-    private static final String MODELS =
+    static final String MODELS =
             "https://storage.googleapis.com/moz-fx-translations-data--303e-prod-translations-data/";
     private static final int PICK_FILES = 1;
     private static final String LAST_PAGE = "last_page";
@@ -62,7 +62,21 @@ public final class MainActivity extends Activity {
     private ValueCallback<Uri[]> picking;
     // Two slices at once: while one waits for its lines, the next is searched.
     private final ExecutorService reading = Executors.newFixedThreadPool(2);
+    // These mostly wait: the lines of all of them are shared out over the engine's own workers.
+    private final ExecutorService translating = Executors.newFixedThreadPool(6);
     private final Saver saver = new Saver(this);
+    private Translator translator;
+
+    private synchronized Translator translator() {
+        if (translator == null) {
+            translator = new Translator(getApplicationContext(), MODELS, agent, (file, loaded, total) -> {
+                String script = "window.onProgress(" + JSONObject.quote(file) + "," + loaded + "," + total + ")";
+                runOnUiThread(() -> app.evaluateJavascript(script, null));
+            });
+        }
+        return translator;
+    }
+
     private TextReader reader;
 
     private synchronized TextReader reader() throws OrtException {
@@ -113,6 +127,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         reading.shutdownNow();
+        translating.shutdownNow();
         saver.abandon();
         super.onDestroy();
     }
@@ -173,6 +188,22 @@ public final class MainActivity extends Activity {
                     answer = "{\"error\":" + JSONObject.quote(String.valueOf(error)) + "}";
                 }
                 String script = "window.onRead(" + id + "," + answer + ")";
+                runOnUiThread(() -> app.evaluateJavascript(script, null));
+            });
+        }
+
+        /** Translates lines with one model. The answer goes to window.onTranslated(id, answer). */
+        @JavascriptInterface
+        public void translate(int id, String request) {
+            translating.execute(() -> {
+                String answer;
+                try {
+                    answer = translator().translate(new JSONObject(request)).toString();
+                } catch (Throwable error) { // As with reading, the page has a slower way.
+                    Log.e("Foqaa", "translate", error);
+                    answer = "{\"error\":" + JSONObject.quote(String.valueOf(error)) + "}";
+                }
+                String script = "window.onTranslated(" + id + "," + answer + ")";
                 runOnUiThread(() -> app.evaluateJavascript(script, null));
             });
         }

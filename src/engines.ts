@@ -2,6 +2,8 @@
 // that the main text recognition models don't cover.
 import type { Worker as TesseractWorker } from "tesseract.js";
 import type { Line, ReadReply, ReadRequest } from "./ocr/worker.ts";
+import models from "./mt/models.json";
+import { finishArabic, prepareSource, repairEnglish } from "./mt/text.ts";
 import type { TranslateReply, TranslateRequest } from "./mt/worker.ts";
 import { BASE } from "./backend.ts";
 import { makeCanvas } from "./page/strip.ts";
@@ -151,13 +153,51 @@ export async function read(pixels: ImageData, language: string): Promise<Reading
   return { lines, language };
 }
 
+// The phone app translates with its own processor too, all the models of src/mt/ included.
+let nativeTranslation = typeof window.Foqaa?.translate === "function";
+const requests = new Map<number, (answer: { lines: string[] } | { error: string }) => void>();
+window.onTranslated = (id, answer) => {
+  requests.get(id)?.(answer);
+  requests.delete(id);
+};
+window.onProgress = (file, loaded, total) => noteProgress([file, loaded, total]);
+
+async function ask(pair: keyof typeof models, lines: string[]): Promise<string[]> {
+  const { sha256, model, lexicalShortlist, ...rest } = models[pair] as unknown as { sha256: string } & Record<string, { path: string; size: number }>;
+  const vocabularies = rest.vocab ? [rest.vocab] : [rest.srcVocab, rest.trgVocab];
+  const answer = await new Promise<{ lines: string[] } | { error: string }>((resolve) => {
+    const id = ++questions;
+    requests.set(id, resolve);
+    window.Foqaa!.translate!(id, JSON.stringify({ pair, sha256, files: [model, lexicalShortlist, ...vocabularies], lines }));
+  });
+  if ("error" in answer) throw new Error(answer.error);
+  return answer.lines;
+}
+
+async function translateNatively(lines: string[], from: string): Promise<string[]> {
+  const source = lines.map(prepareSource);
+  const english = from === "en" ? source : await ask(`${from}-en` as keyof typeof models, source);
+  return (await ask("en-ar", english.map(repairEnglish))).map((line, index) => finishArabic(line, lines[index]));
+}
+
 /** Opens the translators ahead of the first chapter. */
 export function warmUp(from: string): void {
+  if (nativeTranslation) return void translateNatively(["OK"], from).catch(() => {});
   for (const translator of translators) translator.call({ lines: ["OK"], from }).catch(() => {});
 }
 
 export async function translate(lines: string[], from: string): Promise<string[]> {
   if (!lines.length) return [];
+  if (nativeTranslation) {
+    try {
+      return await translateNatively(lines, from);
+    } catch (error) {
+      console.error("native translation is off", error);
+      // Without a connection the other way would fail as well: say so instead of downloading twice.
+      if (!navigator.onLine) throw error;
+      nativeTranslation = false;
+    }
+  }
   // The second one starts only once there is work for it.
   const translator = translators.reduce((least, one) => (one.busy < least.busy ? one : least));
   translator.busy++;

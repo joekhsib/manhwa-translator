@@ -40,6 +40,8 @@ unzip -q -o "$AAR" classes.jar 'jni/*' -d "$OUT/engine"
 # Both, because an app with only 64-bit code can't be installed on a 32-bit phone.
 ABIS="${ABIS:-arm64-v8a armeabi-v7a}"
 for abi in $ABIS; do mkdir -p "$OUT/lib" && cp -r "$OUT/engine/jni/$abi" "$OUT/lib/$abi"; done
+# The translation engine, built by native/build.sh. Where it is missing, the page translates.
+for abi in $ABIS; do if [ -d "native/lib/$abi" ]; then cp native/lib/"$abi"/*.so "$OUT/lib/$abi/"; fi; done
 
 "$TOOLS/aapt2" compile --dir res -o "$OUT/res.zip"
 "$TOOLS/aapt2" link -I "$JAR" --manifest AndroidManifest.xml --java "$OUT/gen" -A "$OUT/assets" \

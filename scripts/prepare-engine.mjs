@@ -45,6 +45,7 @@ const licences = [
 const pages = await Promise.all(
   licences.map(async ([name, file, link]) => `${name}\n${"=".repeat(70)}\n\n${file ? await readFile(from(file), "utf8") : link}\n`),
 );
+pages.push(`Parts of the Android app's translation engine\n${"=".repeat(70)}\n\n${await readFile(`${root}/android/native/LICENSES.txt`, "utf8")}`);
 await writeFile(`${root}/public/licenses.txt`, pages.join("\n\n"));
 
 /** Reads the "character" entry from the metadata of an ONNX file (protobuf field 14 of ModelProto). */

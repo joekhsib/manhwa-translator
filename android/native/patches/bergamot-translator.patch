@@ -1,0 +1,14 @@
+diff --git a/src/translator/service.cpp b/src/translator/service.cpp
+index 32cd023..0aadf40 100644
+--- a/src/translator/service.cpp
++++ b/src/translator/service.cpp
+@@ -145,6 +145,9 @@ AsyncService::AsyncService(const AsyncService::Config &config)
+       Ptr<TranslationModel> translationModel{nullptr};
+       while (safeBatchingPool_.generateBatch(translationModel, batch)) {
+         translationModel->translateBatch(cpuId, batch);
++        // FOQAA: a worker without work must not keep a closed model in memory
++        batch.clear();
++        translationModel.reset();
+       }
+     });
+   }

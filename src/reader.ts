@@ -50,7 +50,8 @@ export class Reader {
   start(): void {
     void this.load();
     // Several at a time: one page is read while those before it are translated.
-    for (let worker = 0; worker < 4; worker++) void this.work();
+    const workers = window.Foqaa?.translate ? 7 : 4;
+    for (let worker = 0; worker < workers; worker++) void this.work();
   }
 
   /** Puts a chapter that was prepared in the background on stage. */
@@ -118,7 +119,7 @@ export class Reader {
   }
 
   private async load(): Promise<void> {
-    const AHEAD = 6;
+    const AHEAD = 8;
     const loading: Promise<HTMLImageElement | null>[] = [];
     for (let index = 0; index < this.sources.length; index++) {
       while (index >= this.hold && !this.stopped) await new Promise<void>((resolve) => this.wake.push(resolve));

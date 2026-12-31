@@ -39,10 +39,13 @@ declare global {
       browse(address: string): void;
       clipboard(): string;
       read?(id: number, picture: string, language: string, findOnly: boolean): void;
+      translate?(id: number, request: string): void;
       save?(step: string, first: string, second: string): string;
       share?(): void;
     };
     receivePage?: (url: string, html: string) => void;
+    onTranslated?: (id: number, answer: { lines: string[] } | { error: string }) => void;
+    onProgress?: (file: string, loaded: number, total: number) => void;
     onRead?: (id: number, answer: { korean: boolean; lines: Line[] } | { error: string }) => void;
   }
 }

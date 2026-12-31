@@ -1,0 +1,133 @@
+diff --git a/src/common/logging.cpp b/src/common/logging.cpp
+index c21cf42..73f97d1 100644
+--- a/src/common/logging.cpp
++++ b/src/common/logging.cpp
+@@ -101,11 +101,14 @@ std::vector<Logger> createLoggers(const marian::Config* config) {
+ #ifdef _WIN32
+ #define setenv(var, val, over) SetEnvironmentVariableA(var, val) // ignoring over flag
+ #endif
+-    setenv("TZ", timezone.c_str(), true);
+-    tzset();
++    if(!timezone.empty()) { // FOQAA: leave the app's own time zone alone
++      setenv("TZ", timezone.c_str(), true);
++      tzset();
++    }
+   }
+ 
+-  setErrorHandlers();
++  // FOQAA: inside an app, signals and the terminate handler belong to the app
++  (void)setErrorHandlers;
+   return loggers;
+ }
+ 
+diff --git a/src/tensors/cpu/ruy_interface.h b/src/tensors/cpu/ruy_interface.h
+index e9d1c99..6b1c610 100644
+--- a/src/tensors/cpu/ruy_interface.h
++++ b/src/tensors/cpu/ruy_interface.h
+@@ -6,6 +6,7 @@
+  */
+ 
+ #pragma once
++#include <atomic>
+ #include <algorithm>
+ #include <cmath>
+ #include <cstdint>
+@@ -24,6 +25,13 @@ namespace marian {
+ namespace cpu {
+ namespace integer {
+ 
++// FOQAA: see Multiply8Rui
++inline std::atomic<unsigned>& weightsGeneration() {
++  static std::atomic<unsigned> generation{1};
++  return generation;
++}
++
++
+ using Index = unsigned int;
+ 
+ #if RUY_PLATFORM_NEON
+@@ -196,7 +204,8 @@ inline void transpose(const int8_t *input, Index rows, Index cols, int8_t *outpu
+                          Index width,
+                          Index cols_B,
+                          float unquant_multiplier,
+-                         float * bias=nullptr) {
++                         float * bias=nullptr,
++                         bool constantB=false) {
+       // It is expected that somehow we have managed to call all prepare by the time
+       // we are here, with inputs (prepared) in int8_t. All that's left to do is use
+       // ruy for multiply and then start with the reverse ops to get to fp32.
+@@ -205,7 +214,16 @@ inline void transpose(const int8_t *input, Index rows, Index cols, int8_t *outpu
+       // The following is adapted from
+       // https://github.com/google/ruy/blob/878283640de7946a43053e8ebf4f15114fbc9156/example/example.cc#L129-L152
+ 
+-      ruy::Context context;
++      // FOQAA: one context for each thread, with the weights packed once instead of
++      // for every product. Closing or opening a model makes the kept ones void.
++      static thread_local ruy::Context context;
++      static thread_local unsigned seen = 0;
++      const unsigned now = weightsGeneration().load(std::memory_order_acquire);
++      if (seen != now) {
++        context.ClearPrepackedCache();
++        context.set_max_num_threads(1);
++        seen = now;
++      }
+       ruy::Matrix<std::int8_t> lhs;
+       ruy::MakeSimpleLayout(rows_A, width, ruy::Order::kRowMajor, lhs.mutable_layout());
+       lhs.set_data(input_A_prepared);
+@@ -213,6 +231,7 @@ inline void transpose(const int8_t *input, Index rows, Index cols, int8_t *outpu
+       ruy::Matrix<std::int8_t> rhs;
+       ruy::MakeSimpleLayout(width, cols_B, ruy::Order::kColMajor, rhs.mutable_layout());
+       rhs.set_data(input_B_prepared);
++      if (constantB) rhs.set_cache_policy(ruy::CachePolicy::kAlwaysCache);
+ 
+       ruy::Matrix<std::int32_t> dst;
+       ruy::MakeSimpleLayout(rows_A, cols_B, ruy::Order::kRowMajor, dst.mutable_layout());
+@@ -478,7 +497,8 @@ public:
+                                       cols(child(0)->val()),
+                                       cols(child(1)->val()),
+                                       unquant_mult,
+-                                      bias);
++                                      bias,
++                                      child(1)->type() == "param" || (child(1)->type() == "RuyPrepareB" && child(1)->memoize()));
+     }};
+   }
+ 
+diff --git a/src/3rd_party/pathie-cpp/src/path.cpp b/src/3rd_party/pathie-cpp/src/path.cpp
+index e13d5ce..1cb44be 100644
+--- a/src/3rd_party/pathie-cpp/src/path.cpp
++++ b/src/3rd_party/pathie-cpp/src/path.cpp
+@@ -3172,7 +3172,10 @@ Path Path::global_programs_dir()
+ ///
+ std::vector<Path> Path::glob(const std::string& pattern, int flags /* = 0 */)
+ {
+-#if defined(_PATHIE_UNIX)
++#if defined(__ANDROID__) && __ANDROID_API__ < 28 // FOQAA: bionic has glob() from API 28 on; the translator never calls this
++  (void)pattern; (void)flags;
++  return std::vector<Path>();
++#elif defined(_PATHIE_UNIX)
+   std::string nstr = utf8_to_filename(pattern);
+   glob_t globinfo;
+   int result = ::glob(nstr.c_str(), flags, NULL, &globinfo);
+diff --git a/src/3rd_party/pathie-cpp/src/pathie.cpp b/src/3rd_party/pathie-cpp/src/pathie.cpp
+index d8e567e..4ecc13a 100644
+--- a/src/3rd_party/pathie-cpp/src/pathie.cpp
++++ b/src/3rd_party/pathie-cpp/src/pathie.cpp
+@@ -111,6 +111,10 @@ std::wstring Pathie::utf8_to_utf16(std::string str)
+  */
+ std::string Pathie::convert_encodings(const char* from_encoding, const char* to_encoding, const std::string& string)
+ {
++#if defined(__ANDROID__) && __ANDROID_API__ < 28 // FOQAA: no iconv() before API 28; file names are UTF-8 on Android anyway
++  (void)from_encoding; (void)to_encoding;
++  return string;
++#else
+   size_t input_length = string.length();
+ 
+   // We need a C string working copy that isn’t const
+@@ -173,6 +177,7 @@ std::string Pathie::convert_encodings(const char* from_encoding, const char* to_
+   free(outbuf);
+ 
+   return result;
++#endif
+ }
+ 
+ /**
