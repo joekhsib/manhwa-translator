@@ -36,6 +36,7 @@ button, a, select, .files { touch-action: manipulation; }
   mask: linear-gradient(to top, #000, transparent);
 }
 .home header { text-align: center; }
+.logo { display: block; margin: 0 auto 10px; }
 .brand { margin: 0; font: 600 20px/1.2 var(--comic); }
 h1 { margin: 6px 0 0; font: 800 clamp(38px, 11vw, 68px)/1.12 var(--comic); text-wrap: balance; }
 
