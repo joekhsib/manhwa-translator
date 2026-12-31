@@ -1,8 +1,9 @@
 // Finds a chapter's page images inside the HTML of a reader page.
 import * as cheerio from "cheerio";
 import type { Element } from "domhandler";
+import { chapterNumber, findChapters, identified, namesSomething, type ChapterLink } from "./chapters.ts";
 
-export interface ChapterLink { number: number; url: string }
+export type { ChapterLink };
 
 /** The work a chapter belongs to. */
 export interface Series {
@@ -111,11 +112,11 @@ export function extractChapter(html: string, pageUrl: string): Chapter {
     images: [],
     next: absolute(config?.nextUrl, base),
     prev: absolute(config?.prevUrl, base),
-    series: findSeries($, base, pageUrl, title),
+    series: findSeries($, html, base, pageUrl, title),
   };
   Object.assign(chapter, {
-    next: chapter.next ?? findNeighbour($, base, pageUrl, "next"),
-    prev: chapter.prev ?? findNeighbour($, base, pageUrl, "prev"),
+    next: chapter.next ?? findNeighbour($, base, pageUrl, title, chapter.series, "next"),
+    prev: chapter.prev ?? findNeighbour($, base, pageUrl, title, chapter.series, "prev"),
   });
 
   const configured: unknown[] = config?.sources?.find((source: any) => source?.images?.length)?.images ?? [];
@@ -183,62 +184,35 @@ export function seriesTitle(title: string): string {
   return cut || title;
 }
 
-function findSeries($: cheerio.CheerioAPI, base: string, pageUrl: string, title: string): Series | null {
+function findSeries($: cheerio.CheerioAPI, html: string, base: string, pageUrl: string, title: string): Series | null {
   const here = chapterNumber(pageUrl);
-  if (!here) return null;
   const page = pageUrl.split("#")[0];
-  const { host } = new URL(page);
-  const home = (url: string) => new URL(url).pathname.length <= 1;
-  const parents = $("a[href]")
-    .toArray()
-    .map((element) => absolute($(element).attr("href"), base))
-    .filter((url): url is string => !!url && new URL(url).host === host && !home(url) && page !== url && page.startsWith(url.replace(/\/?$/, "/")));
+  const { host, origin } = new URL(page);
+  const name = seriesTitle(title.replace(/\s+/g, " ").slice(0, 160));
+  const { chapters, number } = findChapters($, html, base, pageUrl, pageUrl, title);
+  const listed = new Set(chapters.map((chapter) => chapter.url));
+  const links = $("a[href]").toArray().map((element) => ({ url: absolute($(element).attr("href"), base), text: $(element).text().replace(/\s+/g, " ").trim() }))
+    .filter((link): link is { url: string; text: string } => !!link.url && new URL(link.url).host === host && namesSomething(link.url) && link.url.split("#")[0] !== page && !listed.has(link.url));
+  const parents = links.map((link) => link.url).filter((url) => page.startsWith(url.replace(/\/?$/, "/")));
   const trail = $('.allc a, [class*="breadcrumb"] a, .headpost a').toArray().map((element) => absolute($(element).attr("href"), base))
-    .filter((url): url is string => !!url && new URL(url).host === host && !home(url) && !chapterNumber(url)?.shape.startsWith(here.shape));
-  const url = trail.at(-1) ?? parents.sort((a, b) => b.length - a.length)[0] ?? null;
-  return { key: here.shape, title: seriesTitle(title.replace(/\s+/g, " ").slice(0, 160)), url, number: here.value, chapters: linkedChapters($, base, pageUrl, here.shape) };
+    .filter((url): url is string => !!url && links.some((link) => link.url === url) && !(here && chapterNumber(url)?.before.startsWith(here.before)));
+  const url = trail.at(-1) ?? parents.sort((a, b) => b.length - a.length)[0] ?? links.find((link) => link.text && link.text.toLowerCase() === name.toLowerCase())?.url ?? null;
+
+  const by = identified(here, title);
+  if (!by && !url && chapters.length < 2) return here ? { key: page, title: name, url: null, number, chapters } : null;
+  // An address that doesn't name the work would put every work of the site under one key.
+  const key = by === "before" ? here!.before : url ?? `${origin}/#${name}`;
+  return { key, title: name, url, number, chapters };
 }
 
-function linkedChapters($: cheerio.CheerioAPI, base: string, pageUrl: string, shape: string): ChapterLink[] {
-  const found = new Map<number, string>();
-  const add = (address: string | null | undefined) => {
-    const url = absolute(address ?? undefined, base);
-    const there = url && chapterNumber(url);
-    if (there && there.shape === shape && !found.has(there.value)) found.set(there.value, url!.split("#")[0]);
-  };
-  add(pageUrl);
-  for (const element of $("a[href], option[value], option[data-redirect]").toArray()) {
-    const node = $(element);
-    add(node.attr("data-redirect") ?? node.attr("href") ?? node.attr("value"));
-  }
-  return [...found].map(([number, url]) => ({ number, url })).sort((a, b) => b.number - a.number);
+/** The chapters that a page of the site, such as the work's own, lists for the work that `chapter` belongs to. */
+export function chaptersOn(html: string, pageUrl: string, chapter: string, title: string): ChapterLink[] {
+  const found = findChapters(cheerio.load(html), html, pageUrl, pageUrl, chapter, title).chapters;
+  // The chapter itself is always there. Alone it means that the page has no list.
+  return found.length > 1 ? found : [];
 }
 
-/** The chapters of the work `key` that a page of the site links to, such as the work's own page. */
-export function chaptersOn(html: string, pageUrl: string, key: string): ChapterLink[] {
-  return linkedChapters(cheerio.load(html), pageUrl, pageUrl, key);
-}
-
-/** Where the chapter's number stands in an address, such as 12 in /hero/chapter-12/ or ?episode_no=12. */
-function chapterNumber(address: string): { value: number; shape: string; at: (value: number) => string } | null {
-  const url = address.split("#")[0].replace(/\/+$/, "");
-  const start = url.indexOf("/", url.indexOf("//") + 2);
-  if (start < 0) return null;
-  const path = url.slice(start);
-  const named = [...path.matchAll(/(?:chapter|chap|episode|ep|ch|c|%D8%A7%D9%84%D9%81%D8%B5%D9%84|الفصل)(?:_no)?[-_/=.]?(\d+(?:[.-]\d{1,2}(?!\d))?)/gi)].at(-1);
-  const plain = named ?? /[-_/=](\d{1,4}(?:[.-]\d{1,2})?)$/.exec(path);
-  if (!plain) return null;
-  const from = start + plain.index! + plain[0].length - plain[1].length;
-  const [before, after] = [url.slice(0, from), url.slice(from + plain[1].length)];
-  return {
-    value: parseFloat(plain[1].replace("-", ".")),
-    // Some sites add words of their own after the number, so only what stands before it has to match.
-    shape: before.toLowerCase(),
-    at: (value) => before + value + after + (address.split("#")[0].endsWith("/") ? "/" : ""),
-  };
-}
-
-function findNeighbour($: cheerio.CheerioAPI, base: string, pageUrl: string, side: "next" | "prev"): string | null {
+function findNeighbour($: cheerio.CheerioAPI, base: string, pageUrl: string, title: string, series: Series | null, side: "next" | "prev"): string | null {
   const words =
     side === "next"
       ? /^[\s›»→>]*(next|next (?:chapter|episode|ch|ep)\.?|(?:الفصل )?(?:التالي|التالى|القادم)|다음 ?화?|次(?:の話|へ|話)?|下一[章话話页頁]|siguiente|próximo|suivant|selanjutnya|berikutnya|sonraki|следующая)[\s›»→>.]*$/i
@@ -265,21 +239,16 @@ function findNeighbour($: cheerio.CheerioAPI, base: string, pageUrl: string, sid
     }
   }
 
-  // No such button: look through the page's own list of chapters for the nearest number.
-  const here = chapterNumber(pageUrl);
-  if (!here) return null;
-  let nearest: { value: number; url: string } | null = null;
-  for (const element of $("a[href], option[value], option[data-redirect]").toArray()) {
-    const node = $(element);
-    const url = usable(node.attr("data-redirect") ?? node.attr("href") ?? node.attr("value"));
-    const there = url && chapterNumber(url);
-    if (!there || there.shape !== here.shape) continue;
-    const beyond = side === "next" ? there.value > here.value : there.value < here.value;
-    if (beyond && (!nearest || Math.abs(there.value - here.value) < Math.abs(nearest.value - here.value))) nearest = { value: there.value, url: url! };
+  // No such button: the page's own list of chapters has the nearest number.
+  const [here, number] = [chapterNumber(pageUrl), series?.number];
+  if (series && typeof number === "number") {
+    const beyond = series.chapters.filter((chapter) => (side === "next" ? chapter.number > number : chapter.number < number));
+    const nearest = side === "next" ? beyond.at(-1) : beyond[0];
+    if (nearest) return nearest.url;
   }
-  if (nearest) return nearest.url;
 
-  // Nothing on the page: the address itself, one further.
+  // Nothing on the page: the address itself, one further, where its number is the chapter's.
+  if (!here || !identified(here, title) || number !== here.value) return null;
   const value = side === "next" ? Math.floor(here.value) + 1 : Math.ceil(here.value) - 1;
   return value >= 0 ? here.at(value) : null;
 }

@@ -135,7 +135,9 @@ const works = {
 };
 
 function mergeChapters(newer: ChapterLink[], older: ChapterLink[]): ChapterLink[] {
-  const byNumber = new Map(older.map((chapter) => [chapter.number, chapter]));
+  // What is known now about an address replaces an older number for it.
+  const renumbered = new Set(newer.map((chapter) => chapter.url));
+  const byNumber = new Map(older.filter((chapter) => !renumbered.has(chapter.url)).map((chapter) => [chapter.number, chapter]));
   for (const chapter of newer) byNumber.set(chapter.number, chapter);
   return [...byNumber.values()].sort((a, b) => b.number - a.number).slice(0, 2000);
 }
@@ -153,6 +155,13 @@ for (const old of remember.read<{ title: string; url: string; cover?: string }[]
   });
 }
 remember.write("recent", []);
+
+// Up to version 1.5 a list could hold chapters of other works or lack its own. The
+// chapters that were read stay, and the site gives the rest again.
+if (remember.read("lists", 1) < 2) {
+  remember.write("works", works.all().map((work) => ({ ...work, chapters: work.chapters.filter((chapter) => chapter.url === work.last.url || work.read.includes(chapter.url)) })));
+  remember.write("lists", 2);
+}
 
 const chapterName = (number: number | null, title = "") => (number === null ? title || "فصل" : `الفصل ${number}`);
 
@@ -241,25 +250,32 @@ function showWork(key: string): void {
 }
 
 /** Asks the site for the list, which may be longer or newer than what the last chapter's page showed. */
+async function askForList(work: Work): Promise<Work | undefined> {
+  let found: ChapterLink[] = [];
+  if (work.url) found = await openChapterList(work.url, work.last.url, work.last.title).catch(() => []);
+  if (found.length < 2) {
+    const chapter = await openChapterPage(work.last.url).catch((): Opened => ({ error: "unreachable" }));
+    if (!("error" in chapter) && chapter.series) found = mergeChapters(chapter.series.chapters, found);
+  }
+  const latest = works.find(work.key);
+  if (!latest) return undefined;
+  // The list may know better which chapter the last one was.
+  const number = found.find((chapter) => chapter.url === latest.last.url)?.number ?? latest.last.number;
+  const change = { chapters: mergeChapters(found, latest.chapters), last: { ...latest.last, number } };
+  works.update(work.key, change);
+  return { ...latest, ...change };
+}
+
 async function refreshWork(work: Work): Promise<void> {
   const current = ++refreshed;
   const status = $("work-count");
   status.textContent = "جاري تحميل قائمة الفصول…";
-  let found: ChapterLink[] = [];
-  if (work.url) found = await openChapterList(work.url, work.key).catch(() => []);
-  if (found.length < 2) {
-    const chapter = await openChapterPage(work.last.url).catch((): Opened => ({ error: "unreachable" }));
-    if (!("error" in chapter) && chapter.series?.key === work.key) found = mergeChapters(chapter.series.chapters, found);
-  }
-  const latest = works.find(work.key);
-  if (!latest) return;
-  const chapters = mergeChapters(found, latest.chapters);
-  works.update(work.key, { chapters });
-  if (current !== refreshed || shown !== work.key) return;
+  const latest = await askForList(work);
+  if (!latest || current !== refreshed || shown !== work.key) return;
   const place = workView.scrollTop;
-  drawWork({ ...latest, chapters });
+  drawWork(latest);
   workView.scrollTop = place;
-  status.textContent = countChapters({ ...latest, chapters });
+  status.textContent = countChapters(latest);
 }
 
 function hideWork(): void {
@@ -394,7 +410,9 @@ function showOpened(chapter: Opened, url: string, push: boolean): void {
   }
   if (push) history.pushState(null, "", addressOf(url));
   const series = chapter.series ?? { key: url, title: chapter.title, url: null, number: null, chapters: [] };
-  const known = works.find(series.key);
+  // A work whose key was only the site's address goes on under its own.
+  const known = works.find(series.key) ?? works.all().find((work) => work.last.url === url || work.chapters.some((other) => other.url === url) || (!!series.url && work.url === series.url && work.title === series.title));
+  if (known && known.key !== series.key) works.remove(known.key);
   works.keep({
     key: series.key,
     title: known?.title ?? series.title,
@@ -406,10 +424,42 @@ function showOpened(chapter: Opened, url: string, push: boolean): void {
   });
   const ready = prepared?.url === url ? prepared : null;
   if (ready) prepared = null;
-  openChapter({ ...chapter, images: chapter.images.map((image) => imageAddresses(image, chapter.source)) }, (cover) => {
+  const opening: Opening = { ...chapter, images: chapter.images.map((image) => imageAddresses(image, chapter.source)) };
+  const work = works.find(series.key);
+  if (work) addNeighbours(opening, work);
+  openChapter(opening, (cover) => {
     // The cover of the first chapter that was opened stays.
     if (!known?.cover) works.update(series.key, { cover });
   }, ready);
+
+  // Not every site links one chapter to the next. The work's own page then tells.
+  if (!work?.url || (opening.next && opening.prev)) return;
+  const current = request;
+  void askForList(work).then((latest) => {
+    if (!latest || current !== request || readerView.hidden || !addNeighbours(opening, latest)) return;
+    drawNeighbours(opening);
+    if (readerView.classList.contains("finished") && opening.next && ROOMY) void prepare(opening.next);
+  });
+}
+
+/** Fills in the chapters on both sides from the work's list, where the chapter's own page has no links to them. */
+function addNeighbours(chapter: Opening, work: Work): boolean {
+  const at = work.chapters.findIndex((other) => other.url === work.last.url);
+  if (at < 0) return false;
+  const [next, prev] = [chapter.next ?? work.chapters[at - 1]?.url ?? null, chapter.prev ?? work.chapters[at + 1]?.url ?? null];
+  const changed = next !== chapter.next || prev !== chapter.prev;
+  Object.assign(chapter, { next, prev });
+  return changed;
+}
+
+function drawNeighbours(chapter: Opening): void {
+  for (const [name, url] of [[".to-next", chapter.next], [".to-previous", chapter.prev]] as const) {
+    for (const link of readerView.querySelectorAll<HTMLAnchorElement>(name)) {
+      link.classList.toggle("off", !url);
+      if (link.closest(".end")) link.hidden = !url;
+      url ? (link.href = addressOf(url)) : link.removeAttribute("href");
+    }
+  }
 }
 
 function openChapter(chapter: Opening, onCover: (cover: string) => void = () => {}, ready: Prepared | null = null): void {
@@ -427,13 +477,7 @@ function openChapter(chapter: Opening, onCover: (cover: string) => void = () => 
   closeLine();
   $("trouble").hidden = true;
 
-  for (const [name, url] of [[".to-next", chapter.next], [".to-previous", chapter.prev]] as const) {
-    for (const link of readerView.querySelectorAll<HTMLAnchorElement>(name)) {
-      link.classList.toggle("off", !url);
-      if (link.closest(".end")) link.hidden = !url;
-      url ? (link.href = addressOf(url)) : link.removeAttribute("href");
-    }
-  }
+  drawNeighbours(chapter);
   resetSave();
   $("save-title").textContent = title;
   $<HTMLImageElement>("save-cover").removeAttribute("src");

@@ -76,21 +76,21 @@ export async function readPage(html: string, source: string): Promise<Opened> {
 }
 
 /** The chapters that a work's own page lists, newest first. Empty when the page can't be had. */
-export async function openChapterList(url: string, key: string): Promise<ChapterLink[]> {
+export async function openChapterList(url: string, chapter: string, title: string): Promise<ChapterLink[]> {
   if (HOST === "netlify") {
-    const response = await fetch(`/api/chapter?url=${encodeURIComponent(url)}&list=${encodeURIComponent(key)}`);
+    const response = await fetch(`/api/chapter?url=${encodeURIComponent(url)}&list=${encodeURIComponent(chapter)}&title=${encodeURIComponent(title)}`);
     return response.ok ? (await response.json()).chapters : [];
   }
   const { chaptersOn } = await import("../shared/extract.ts");
   if (HOST === "android") {
     const response = await fetch(`/api/page?url=${encodeURIComponent(url)}`);
-    return response.ok ? chaptersOn(await response.text(), response.headers.get("x-final-url") ?? url, key) : [];
+    return response.ok ? chaptersOn(await response.text(), response.headers.get("x-final-url") ?? url, chapter, title) : [];
   }
   for (const relay of PAGE_RELAYS) {
     try {
       const [address, init] = relay(url);
       const response = await fetch(address, { ...init, signal: AbortSignal.timeout(25_000) });
-      const chapters = response.ok ? chaptersOn(await response.text(), url, key) : [];
+      const chapters = response.ok ? chaptersOn(await response.text(), url, chapter, title) : [];
       if (chapters.length) return chapters;
     } catch {
       // The next one may be up.

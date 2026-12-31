@@ -29,9 +29,9 @@ export default async (request: Request) => {
     if (sniffImage(bytes)) return Response.json({ title: "", images: [finalUrl], next: null, prev: null, series: null, source: finalUrl });
 
     const html = decodeHtml(bytes, type);
-    // A work's own page, asked for its list of chapters.
+    // A work's own page, asked for the chapters listed along with the one in `list`.
     const list = query.get("list");
-    if (list) return Response.json({ chapters: chaptersOn(html, finalUrl, list) });
+    if (list) return Response.json({ chapters: chaptersOn(html, finalUrl, list, query.get("title") ?? "") });
     const chapter = extractChapter(html, finalUrl);
     if (!chapter.images.length) {
       return Response.json({ error: isChallenge(html) ? "site_refused" : "no_images" }, { status: 422 });

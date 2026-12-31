@@ -98,7 +98,7 @@ test("chapters of one work share a key and a clean title", () => {
 
 test("a work's own page gives the full list", () => {
   const list = Array.from({ length: 40 }, (_, i) => `<li><a href="/series/hero/chapter-${i + 1}/">Chapter ${i + 1}</a></li>`).join("");
-  const chapters = chaptersOn(`<ul>${list}</ul><a href="/series/other/chapter-9/">x</a>`, "https://comics.example/series/hero/", "https://comics.example/series/hero/chapter-");
+  const chapters = chaptersOn(`<ul>${list}</ul><a href="/series/other/chapter-9/">x</a>`, "https://comics.example/series/hero/", "https://comics.example/series/hero/chapter-12/", "Hero - Chapter 12");
   assert.equal(chapters.length, 40);
   assert.deepEqual(chapters[0], { number: 40, url: "https://comics.example/series/hero/chapter-40/" });
 });

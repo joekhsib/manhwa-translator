@@ -27,10 +27,13 @@ export async function mangadexChapter(url: string, getJson: (address: string) =>
 }
 
 async function listed(api: string, manga: string, language: string, group: string | undefined, getJson: (address: string) => Promise<any>): Promise<ChapterLink[]> {
-  const query = `translatedLanguage[]=${language}${group ? `&groups[]=${group}` : ""}`;
-  const { volumes } = await getJson(`${api}/manga/${manga}/aggregate?${query}`);
-  return Object.values<any>(volumes)
-    .flatMap((volume) => Object.values<any>(volume.chapters))
-    .map((chapter) => ({ number: parseFloat(chapter.chapter) || 0, url: `https://mangadex.org/chapter/${chapter.id}` }))
-    .sort((a, b) => b.number - a.number);
+  const list = async (of: string) => {
+    const { volumes } = await getJson(`${api}/manga/${manga}/aggregate?translatedLanguage[]=${language}${of}`);
+    return Object.values<any>(volumes).flatMap((volume) => Object.values<any>(volume.chapters));
+  };
+  // Several groups often share a work. The one that is being read comes first, the others fill in.
+  const [everyone, own] = await Promise.all([list(""), group ? list(`&groups[]=${group}`).catch(() => []) : []]);
+  const byNumber = new Map<number, string>();
+  for (const chapter of [...everyone, ...own]) byNumber.set(parseFloat(chapter.chapter) || 0, chapter.id);
+  return [...byNumber].map(([number, id]) => ({ number, url: `https://mangadex.org/chapter/${id}` })).sort((a, b) => b.number - a.number);
 }
