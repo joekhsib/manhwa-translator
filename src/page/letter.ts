@@ -2,7 +2,7 @@
 import type { Box } from "../ocr/detect.ts";
 import { cleanBlock } from "./clean.ts";
 import type { Block } from "./group.ts";
-import { fitText, LEADING } from "./layout.ts";
+import { fitText, FONT, LEADING, WEIGHT } from "./layout.ts";
 import { makeCanvas, type Strip } from "./strip.ts";
 
 const css = (colour: readonly number[]) => `rgb(${colour.map(Math.round).join(" ")})`;
@@ -18,8 +18,16 @@ function contrast(a: readonly number[], b: readonly number[]): number {
   return (high + 0.05) / (low + 0.05);
 }
 
+export interface Lettered {
+  elements: DocumentFragment;
+  top: number;
+  bottom: number;
+  /** Draws the same bubble on a canvas that is set to the strip's units. */
+  paint(context: CanvasRenderingContext2D): void;
+}
+
 /** Lengths are given in the strip's own units and scale with the page's width. */
-export function letterBlock(strip: Strip, block: Block, arabic: string, onTap: () => void): DocumentFragment {
+export function letterBlock(strip: Strip, block: Block, arabic: string, onTap: () => void): Lettered {
   const unit = (length: number) => `${((length / strip.width) * 100).toFixed(4)}cqw`;
   const place = (element: HTMLElement, box: Box) =>
     Object.assign(element.style, { left: unit(box.x), top: unit(box.y), width: unit(box.w), height: unit(box.h) });
@@ -67,7 +75,28 @@ export function letterBlock(strip: Strip, block: Block, arabic: string, onTap: (
   }
   words.addEventListener("click", onTap);
 
-  const fragment = document.createDocumentFragment();
-  fragment.append(patch, words);
-  return fragment;
+  const paint = (context: CanvasRenderingContext2D) => {
+    context.drawImage(patch, view.x, view.y, view.w, view.h);
+    context.font = `${WEIGHT} ${size}px ${FONT}`;
+    context.textAlign = "center";
+    context.textBaseline = "alphabetic";
+    context.direction = "rtl";
+    context.lineJoin = "round";
+    context.lineWidth = size * 0.16;
+    context.strokeStyle = dark ? "#0d0d0d" : "#fff";
+    context.fillStyle = css(ink);
+    const { fontBoundingBoxAscent: ascent, fontBoundingBoxDescent: descent } = context.measureText("أ");
+    const step = size * LEADING;
+    const middle = room.x + view.x + room.w / 2;
+    let line = room.y + view.y + (room.h - step * lines.length) / 2 + (step - ascent - descent) / 2 + ascent;
+    for (const text of lines) {
+      if (!cleaned.plain) context.strokeText(text, middle, line);
+      context.fillText(text, middle, line);
+      line += step;
+    }
+  };
+
+  const elements = document.createDocumentFragment();
+  elements.append(patch, words);
+  return { elements, top: view.y, bottom: view.y + view.h, paint };
 }

@@ -9,3 +9,4 @@ android/build
 *.keystore
 *.keystore.password
 public/licenses.txt
+android/libs

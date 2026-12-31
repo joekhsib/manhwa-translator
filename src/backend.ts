@@ -11,6 +11,8 @@ export const BASE = import.meta.env.BASE_URL;
 
 export type Opened = (Chapter & { source: string }) | { error: string };
 
+/** The translation model inside the phone app: every language needs it. */
+const CARRIED = ["en-ar"];
 const PART_SIZE = 8_000_000; // The same as in netlify/functions/model.mts
 // Free services that hand a page over to a browser, in the order they are tried.
 const PAGE_RELAYS: ((url: string) => [string, RequestInit?])[] = [
@@ -82,7 +84,7 @@ export function imageAddresses(image: string, from: string): string[] {
 
 export function modelAddresses(path: string, size: number): string[] {
   if (HOST === "pages") return [`${BASE}${path}`];
-  if (HOST === "android") return [`/api/model?path=${encodeURIComponent(path)}`];
+  if (HOST === "android") return [CARRIED.some((pair) => path.startsWith(`models/${pair}/`)) ? `${BASE}${path}` : `/api/model?path=${encodeURIComponent(path)}`];
   return Array.from({ length: Math.ceil(size / PART_SIZE) }, (_, part) => `/api/model?path=${encodeURIComponent(path)}&part=${part}`);
 }
 

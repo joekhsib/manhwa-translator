@@ -1,15 +1,20 @@
 package io.github.joekhsib.foqaa;
 
+import ai.onnxruntime.OrtException;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.res.ColorStateList;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
 import android.text.TextUtils;
+import android.util.Base64;
+import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
 import android.webkit.CookieManager;
@@ -33,6 +38,8 @@ import java.net.HttpURLConnection;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import org.json.JSONObject;
 
 /** Shows the app's own pages from its assets, and does for them what a web page may not. */
@@ -52,6 +59,15 @@ public final class MainActivity extends Activity {
     private Button translate;
     private String agent;
     private ValueCallback<Uri[]> picking;
+    // Two slices at once: while one waits for its lines, the next is searched.
+    private final ExecutorService reading = Executors.newFixedThreadPool(2);
+    private final Saver saver = new Saver(this);
+    private TextReader reader;
+
+    private synchronized TextReader reader() throws OrtException {
+        if (reader == null) reader = new TextReader(getAssets());
+        return reader;
+    }
 
     @Override
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
@@ -72,6 +88,14 @@ public final class MainActivity extends Activity {
         root.addView(app);
         setContentView(root);
 
+        reading.execute(() -> {
+            try {
+                reader().warmUp();
+            } catch (Throwable error) { // Reading will report it, and the page has another way.
+                Log.e("Foqaa", "warm up", error);
+            }
+        });
+
         String shared = sharedText(getIntent());
         String last = getIntent().getStringExtra(LAST_PAGE);
         if (state != null) app.restoreState(state);
@@ -83,6 +107,13 @@ public final class MainActivity extends Activity {
     protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
         app.saveState(state);
+    }
+
+    @Override
+    protected void onDestroy() {
+        reading.shutdownNow();
+        saver.abandon();
+        super.onDestroy();
     }
 
     @Override
@@ -125,6 +156,47 @@ public final class MainActivity extends Activity {
             CharSequence text = copied == null || copied.getItemCount() == 0 ? null : copied.getItemAt(0).coerceToText(MainActivity.this);
             return text == null ? "" : text.toString();
         }
+
+        /** Reads one slice of the strip. The answer goes to window.onRead(id, answer). */
+        @JavascriptInterface
+        public void read(int id, String picture, String language, boolean findOnly) {
+            reading.execute(() -> {
+                String answer;
+                try {
+                    byte[] bytes = Base64.decode(picture, Base64.DEFAULT);
+                    Bitmap page = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+                    answer = reader().read(page, language, findOnly).toString();
+                    page.recycle();
+                } catch (Throwable error) { // A missing native library is an Error, and the page has a slower way to read.
+                    Log.e("Foqaa", "read", error);
+                    answer = "{\"error\":" + JSONObject.quote(String.valueOf(error)) + "}";
+                }
+                String script = "window.onRead(" + id + "," + answer + ")";
+                runOnUiThread(() -> app.evaluateJavascript(script, null));
+            });
+        }
+
+        /** Empty when all went well, "permission" when the person was asked first, "failed" otherwise. */
+        @JavascriptInterface
+        public String save(String step, String first, String second) {
+            try {
+                switch (step) {
+                    case "start": return saver.start(first, second);
+                    case "write": saver.write(first); return "";
+                    case "finish": saver.finish(); return "";
+                    default: saver.abandon(); return "";
+                }
+            } catch (IOException | RuntimeException error) {
+                Log.e("Foqaa", "save", error);
+                saver.abandon();
+                return "failed";
+            }
+        }
+
+        @JavascriptInterface
+        public void share() {
+            runOnUiThread(saver::share);
+        }
     }
 
     private final class AppPages extends WebViewClient {
@@ -136,8 +208,8 @@ public final class MainActivity extends Activity {
             try {
                 switch (path) {
                     case "/api/page": return page(url.getQueryParameter("url"));
-                    case "/api/image": return stream(url.getQueryParameter("url"), url.getQueryParameter("from"), "image/avif,image/webp,image/*,*/*;q=0.5");
-                    case "/api/model": return stream(MODELS + url.getQueryParameter("path"), null, "*/*");
+                    case "/api/image": return later(url.getQueryParameter("url"), url.getQueryParameter("from"), "image/avif,image/webp,image/*,*/*;q=0.5", true);
+                    case "/api/model": return later(MODELS + url.getQueryParameter("path"), null, "*/*", false);
                     default: return asset(path.equals("/") ? "/index.html" : path);
                 }
             } catch (IOException | RuntimeException error) {
@@ -190,17 +262,16 @@ public final class MainActivity extends Activity {
         return reply("text/html", status, "Page", headers, new ByteArrayInputStream(html.getBytes(StandardCharsets.UTF_8)));
     }
 
-    private WebResourceResponse stream(String address, String referer, String accept) throws IOException {
-        HttpURLConnection connection = Web.open(address, referer, accept, agent);
-        int status = connection.getResponseCode();
-        if (status != 200) throw new IOException("HTTP " + status);
-        String type = connection.getContentType();
+    /** Answers at once and connects when the page starts to read. A failure reaches the page as a broken file. */
+    private WebResourceResponse later(String address, String referer, String accept, boolean keep) {
         Map<String, String> headers = new HashMap<>();
-        long length = connection.getContentLengthLong();
-        if (length > 0 && connection.getContentEncoding() == null) headers.put("Content-Length", Long.toString(length));
-        headers.put("Cache-Control", "private, max-age=604800");
-        String plain = type == null ? "application/octet-stream" : type.split(";")[0].trim();
-        return reply(plain, 200, "OK", headers, connection.getInputStream());
+        headers.put("Cache-Control", keep ? "private, max-age=604800" : "no-store");
+        return reply("application/octet-stream", 200, "OK", headers, new LazyStream(() -> {
+            HttpURLConnection connection = Web.open(address, referer, accept, agent);
+            int status = connection.getResponseCode();
+            if (status != 200) throw new IOException("HTTP " + status + " for " + address);
+            return connection.getInputStream();
+        }));
     }
 
     private static WebResourceResponse reply(String type, int status, String reason, Map<String, String> headers, InputStream body) {

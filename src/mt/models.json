@@ -15,47 +15,47 @@
   }
  },
  "ko-en": {
-  "sha256": "7cb30cbc0a86e242084756445268a2346136771c92b884d9b4ebb077f67d5507",
+  "sha256": "053593bc89646ed5b5db3467333cc66d0511c1c8e193d6bafe27b4adac567e1a",
   "lexicalShortlist": {
-   "path": "models/ko-en/cjk_retrain_base-memory_QgYNtG3BTzKBFSV1wl06Pg/exported/lex.50.50.koen.s2t.bin.gz",
-   "size": 4381854
+   "path": "models/ko-en/cjk_icu_Nnwq2sogQO--OHbgaD-Unw/exported/lex.50.50.koen.s2t.bin.gz",
+   "size": 4380580
   },
   "model": {
-   "path": "models/ko-en/cjk_retrain_base-memory_QgYNtG3BTzKBFSV1wl06Pg/exported/model.koen.intgemm.alphas.bin.gz",
-   "size": 32152814
+   "path": "models/ko-en/cjk_icu_Nnwq2sogQO--OHbgaD-Unw/exported/model.koen.intgemm.alphas.bin.gz",
+   "size": 19104039
   },
   "vocab": {
-   "path": "models/ko-en/cjk_retrain_base-memory_QgYNtG3BTzKBFSV1wl06Pg/exported/vocab.koen.spm.gz",
+   "path": "models/ko-en/cjk_icu_Nnwq2sogQO--OHbgaD-Unw/exported/vocab.koen.spm.gz",
    "size": 706864
   }
  },
  "ja-en": {
-  "sha256": "3a603e20bfe1be86071913f9e23ab5129075bc0a8490151020ac4821e4f17302",
+  "sha256": "70c5d2b523942f6ace524a58bce5f4f7d4585c8adccade4e1bd4f82b9014bf2d",
   "lexicalShortlist": {
-   "path": "models/ja-en/cjk_retrain_base-memory_NLRJLD_pQFyrvgKtbie2nA/exported/lex.50.50.jaen.s2t.bin.gz",
-   "size": 4819610
+   "path": "models/ja-en/cjk_icu_ZSmFHYdXSnGtD_mqIBQ9gQ/exported/lex.50.50.jaen.s2t.bin.gz",
+   "size": 4819431
   },
   "model": {
-   "path": "models/ja-en/cjk_retrain_base-memory_NLRJLD_pQFyrvgKtbie2nA/exported/model.jaen.intgemm.alphas.bin.gz",
-   "size": 32577435
+   "path": "models/ja-en/cjk_icu_ZSmFHYdXSnGtD_mqIBQ9gQ/exported/model.jaen.intgemm.alphas.bin.gz",
+   "size": 18879032
   },
   "vocab": {
-   "path": "models/ja-en/cjk_retrain_base-memory_NLRJLD_pQFyrvgKtbie2nA/exported/vocab.jaen.spm.gz",
+   "path": "models/ja-en/cjk_icu_ZSmFHYdXSnGtD_mqIBQ9gQ/exported/vocab.jaen.spm.gz",
    "size": 746616
   }
  },
  "zh-en": {
-  "sha256": "5cd149601802fc8a18124a1c1306144dbbedc058630c4ddb2d53aa76fa9c7c06",
+  "sha256": "e4727e7927f905bffc51f173cb769beecf4c8dcaf082da3662bcd5a0e6417b8f",
   "lexicalShortlist": {
-   "path": "models/zh-en/cjk_retrain_base-memory_cNY_yaJCStGwnTeXgW8A5w/exported/lex.50.50.zhen.s2t.bin.gz",
-   "size": 4822158
+   "path": "models/zh-en/cjk_icu_CQYVbMd3R5mtPx9PhXbNCA/exported/lex.50.50.zhen.s2t.bin.gz",
+   "size": 4823906
   },
   "model": {
-   "path": "models/zh-en/cjk_retrain_base-memory_cNY_yaJCStGwnTeXgW8A5w/exported/model.zhen.intgemm.alphas.bin.gz",
-   "size": 32726806
+   "path": "models/zh-en/cjk_icu_CQYVbMd3R5mtPx9PhXbNCA/exported/model.zhen.intgemm.alphas.bin.gz",
+   "size": 19041692
   },
   "vocab": {
-   "path": "models/zh-en/cjk_retrain_base-memory_cNY_yaJCStGwnTeXgW8A5w/exported/vocab.zhen.spm.gz",
+   "path": "models/zh-en/cjk_icu_CQYVbMd3R5mtPx9PhXbNCA/exported/vocab.zhen.spm.gz",
    "size": 738862
   }
  },

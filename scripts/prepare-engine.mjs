@@ -10,9 +10,10 @@ await rm(out, { recursive: true, force: true });
 await mkdir(`${out}/tesseract`, { recursive: true });
 
 const general = "@img-text-selection/model-ppocrv6-small";
+const finder = "@img-text-selection/model-ppocrv6-tiny"; // As sharp as the small one here, at half the time.
 const korean = "@deepailab/ocr-recognizer-ko/korean_PP-OCRv5_rec_mobile.onnx";
 const copies = {
-  [`${general}/det.onnx`]: "detect.onnx",
+  [`${finder}/det.onnx`]: "detect.onnx",
   [`${general}/rec.onnx`]: "read-general.onnx",
   [korean]: "read-korean.onnx",
   "onnxruntime-web/dist/ort-wasm-simd-threaded.mjs": "ort-wasm-simd-threaded.mjs",

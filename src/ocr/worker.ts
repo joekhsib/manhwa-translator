@@ -111,10 +111,10 @@ async function readLine({ session, characters }: Reader, bitmap: ImageBitmap, bo
   return { ...box, ...decode(output.data as Float32Array, steps, classes, characters) };
 }
 
-async function readLines(load: () => Promise<Reader>, bitmap: ImageBitmap, boxes: FoundLine[]): Promise<Line[]> {
+async function readLines(load: () => Promise<Reader>, bitmap: ImageBitmap, boxes: FoundLine[], known: Line[] = [], sample: FoundLine[] = []): Promise<Line[]> {
   const lines: Line[] = [];
   const loaded = await load();
-  for (const box of boxes) lines.push(await readLine(loaded, bitmap, box));
+  for (const box of boxes) lines.push(known[sample.indexOf(box)] ?? (await readLine(loaded, bitmap, box)));
   return lines;
 }
 
@@ -136,10 +136,10 @@ async function read(bitmap: ImageBitmap, language: string, findOnly: boolean): P
   if (average(general) < 0.93 || scriptOf(text) === "han") {
     const korean = await readLines(koreanReader, bitmap, sample);
     if (scriptOf(korean.map((line) => line.text).join(" ")) === "hangul" && average(korean) > average(general) - 0.05) {
-      return { lines: await readLines(koreanReader, bitmap, boxes), language: "ko" };
+      return { lines: await readLines(koreanReader, bitmap, boxes, korean, sample), language: "ko" };
     }
   }
-  const lines = await readLines(generalReader, bitmap, boxes);
+  const lines = await readLines(generalReader, bitmap, boxes, general, sample);
   const sure = lines.filter((line) => line.score > 0.8).map((line) => line.text).join(" ");
   return { lines, language: guessLanguage(sure) };
 }

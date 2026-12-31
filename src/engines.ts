@@ -52,7 +52,9 @@ function caller<Request extends { id: number }, Reply extends object>(create: ()
 }
 
 const callReader = caller<ReadRequest, ReadReply>(() => new Worker(new URL("./ocr/worker.ts", import.meta.url), { type: "module" }));
-const callTranslator = caller<TranslateRequest, TranslateReply>(() => new Worker(new URL("./mt/worker.ts", import.meta.url), { type: "module" }));
+const newTranslator = () => caller<TranslateRequest, TranslateReply>(() => new Worker(new URL("./mt/worker.ts", import.meta.url), { type: "module" }));
+// Two translators side by side where the device has the memory for it.
+const translators = Array.from({ length: ((navigator as { deviceMemory?: number }).deviceMemory ?? 4) >= 4 ? 2 : 1 }, () => ({ call: newTranslator(), busy: 0 }));
 
 let tesseract: { language: string; worker: Promise<TesseractWorker> } | undefined;
 async function openTesseract(language: string): Promise<TesseractWorker> {
@@ -86,10 +88,49 @@ function darkOnLight(context: CanvasRenderingContext2D, margin: number): void {
   context.putImageData(image, margin, margin);
 }
 
-export async function read(pixels: ImageData, language: string): Promise<{ lines: Line[]; language: string | null }> {
-  const fallback = language in TESSERACT;
+type Reading = { lines: Line[]; language: string | null };
+
+// The phone app reads with its own processor, many times faster than a page can.
+const asked = new Map<number, (answer: { korean: boolean; lines: Line[] } | { error: string }) => void>();
+let questions = 0;
+let native = typeof window.Foqaa?.read === "function";
+window.onRead = (id, answer) => {
+  asked.get(id)?.(answer);
+  asked.delete(id);
+};
+async function readNatively(pixels: ImageData, language: string, findOnly: boolean): Promise<Reading> {
+  const page = makeCanvas(pixels.width, pixels.height);
+  page.getContext("2d")!.putImageData(pixels, 0, 0);
+  const picture = page.toDataURL("image/jpeg", 0.92).split(",")[1];
+  const answer = await new Promise<{ korean: boolean; lines: Line[] } | { error: string }>((resolve) => {
+    const id = ++questions;
+    asked.set(id, resolve);
+    window.Foqaa!.read!(id, picture, language, findOnly);
+  });
+  if ("error" in answer) throw new Error(answer.error);
+  const { lines, korean } = answer;
+  if (korean) return { lines, language: "ko" };
+  if (language !== "auto") return { lines, language };
+  const { guessLanguage } = await import("./ocr/language.ts");
+  return { lines, language: guessLanguage(lines.filter((line) => line.score > 0.8).map((line) => line.text).join(" ")) };
+}
+
+async function find(pixels: ImageData, language: string, findOnly: boolean): Promise<Reading> {
+  if (native) {
+    try {
+      return await readNatively(pixels, language, findOnly);
+    } catch (error) {
+      console.error("native reading is off", error);
+      native = false;
+    }
+  }
   const bitmap = await createImageBitmap(pixels);
-  const reply = await callReader({ bitmap, language, findOnly: fallback }, [bitmap]);
+  return callReader({ bitmap, language, findOnly }, [bitmap]);
+}
+
+export async function read(pixels: ImageData, language: string): Promise<Reading> {
+  const fallback = language in TESSERACT;
+  const reply = await find(pixels, language, fallback);
   if (!fallback || !reply.lines.length) return reply;
 
   const page = makeCanvas(pixels.width, pixels.height);
@@ -110,6 +151,19 @@ export async function read(pixels: ImageData, language: string): Promise<{ lines
   return { lines, language };
 }
 
+/** Opens the translators ahead of the first chapter. */
+export function warmUp(from: string): void {
+  for (const translator of translators) translator.call({ lines: ["OK"], from }).catch(() => {});
+}
+
 export async function translate(lines: string[], from: string): Promise<string[]> {
-  return lines.length ? (await callTranslator({ lines, from })).arabic : [];
+  if (!lines.length) return [];
+  // The second one starts only once there is work for it.
+  const translator = translators.reduce((least, one) => (one.busy < least.busy ? one : least));
+  translator.busy++;
+  try {
+    return (await translator.call({ lines, from })).arabic;
+  } finally {
+    translator.busy--;
+  }
 }

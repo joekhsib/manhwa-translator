@@ -61,3 +61,28 @@ test("script-rendered site whose pages each sit in their own folder", () => {
 test("a page without a chapter gives no images", () => {
   assert.deepEqual(extractChapter(`<h1>About</h1><a href="/"><img src="/logo.png"></a><p>Hi</p>`, PAGE).images, []);
 });
+
+test("neighbours come from the page's list of chapters when there is no button", () => {
+  const options = [10, 11, 12, 13, 14].map((n) => `<option data-redirect="https://comics.example/series/hero/chapter-${n}/">${n}</option>`).join("");
+  const chapter = extractChapter(`<select>${options}</select><a href="https://comics.example/series/other/chapter-13/">Other</a>`, PAGE);
+  assert.equal(chapter.next, "https://comics.example/series/hero/chapter-13/");
+  assert.equal(chapter.prev, "https://comics.example/series/hero/chapter-11/");
+});
+
+test("half chapters are not skipped", () => {
+  const chapter = extractChapter(`<a href="/series/hero/chapter-12-5/">12.5</a><a href="/series/hero/chapter-13/">13</a><a href="/series/hero/chapter-11/">11</a>`, PAGE);
+  assert.equal(chapter.next, "https://comics.example/series/hero/chapter-12-5/");
+});
+
+test("with nothing on the page, the address itself gives the neighbours", () => {
+  const near = (url: string) => { const { next, prev } = extractChapter("<p>x</p>", url); return [next, prev]; };
+  assert.deepEqual(near(PAGE), ["https://comics.example/series/hero/chapter-13/", "https://comics.example/series/hero/chapter-11/"]);
+  assert.deepEqual(near("https://www.webtoons.com/en/fantasy/tower/ep-12/viewer?title_no=95&episode_no=12"), ["https://www.webtoons.com/en/fantasy/tower/ep-12/viewer?title_no=95&episode_no=13", "https://www.webtoons.com/en/fantasy/tower/ep-12/viewer?title_no=95&episode_no=11"]);
+  assert.deepEqual(near("https://ar.example/manga/hero/7"), ["https://ar.example/manga/hero/8", "https://ar.example/manga/hero/6"]);
+  assert.deepEqual(near("https://ar.example/about"), [null, null]);
+});
+
+test("buttons in other languages are understood", () => {
+  const chapter = extractChapter(`<a href="/n">الفصل التالي »</a><a href="/p">« Previous Chapter</a>`, PAGE);
+  assert.deepEqual([chapter.next, chapter.prev], ["https://comics.example/n", "https://comics.example/p"]);
+});

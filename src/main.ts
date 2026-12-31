@@ -4,9 +4,11 @@ import "@fontsource/baloo-bhaijaan-2/arabic-800.css";
 import "@fontsource-variable/readex-pro/wght.css";
 import "./style.css";
 import { BASE, bookmark, handedChapter, HOST, imageAddresses, isolate, openChapterPage, readPage, type Opened } from "./backend.ts";
-import { onDownload } from "./engines.ts";
+import { onDownload, warmUp } from "./engines.ts";
 import { openFiles } from "./files.ts";
 import { Reader } from "./reader.ts";
+import type { Line } from "./ocr/worker.ts";
+import { saveChapter, SaveProblem, type Format } from "./save.ts";
 
 const LANGUAGES: Record<string, string> = {
   auto: "تعرّف تلقائي", ko: "الكورية", en: "الإنجليزية", ja: "اليابانية", zh: "الصينية المبسطة", zh_hant: "الصينية التقليدية",
@@ -32,8 +34,15 @@ interface Opening { title: string; images: string[][]; next: string | null; prev
 declare global {
   interface Window {
     /** Present in the phone app only. */
-    Foqaa?: { browse(address: string): void; clipboard(): string };
+    Foqaa?: {
+      browse(address: string): void;
+      clipboard(): string;
+      read?(id: number, picture: string, language: string, findOnly: boolean): void;
+      save?(step: string, first: string, second: string): string;
+      share?(): void;
+    };
     receivePage?: (url: string, html: string) => void;
+    onRead?: (id: number, answer: { korean: boolean; lines: Line[] } | { error: string }) => void;
   }
 }
 interface Recent { title: string; url: string; cover?: string }
@@ -81,6 +90,7 @@ function showProblem(code: string | null): void {
 }
 
 function showHome(): void {
+  resetSave();
   reader?.stop();
   reader = undefined;
   for (const url of objectUrls.splice(0)) URL.revokeObjectURL(url);
@@ -123,9 +133,11 @@ const addressOf = (url: string) => `${BASE}?url=${encodeURIComponent(url)}`;
 const linkIn = (text: string) => /https?:\/\/\S+/i.exec(text)?.[0] ?? text.trim();
 
 let request = 0;
-async function openLink(text: string, push: boolean): Promise<void> {
+/** With `stay`, the open chapter remains on screen until the next one is found. */
+async function openLink(text: string, push: boolean, stay = false): Promise<void> {
   const url = linkIn(text);
   const current = ++request;
+  if (stay) return openNeighbour(url, current);
   showHome();
   input.value = url;
   showProblem(null);
@@ -148,6 +160,21 @@ async function openLink(text: string, push: boolean): Promise<void> {
       go.firstElementChild!.textContent = "ترجمة الفصل";
     }
   }
+}
+
+async function openNeighbour(url: string, current: number): Promise<void> {
+  toast("جارٍ فتح الفصل…", true);
+  const chapter = await openChapterPage(url).catch((): Opened => ({ error: "unreachable" }));
+  if (current !== request) return;
+  if (!("error" in chapter)) {
+    toast(null);
+    return showOpened(chapter, url, true);
+  }
+  if (HOST === "android" && chapter.error === "site_refused") {
+    toast("هذا الموقع يفتح في المتصفح الداخلي");
+    return window.Foqaa?.browse(url);
+  }
+  toast(/not_found|no_images/.test(chapter.error) ? "لا يوجد فصل هنا بعد" : PROBLEMS[chapter.error] ?? PROBLEMS.unreachable);
 }
 
 function showOpened(chapter: Opened, url: string, push: boolean): void {
@@ -176,14 +203,21 @@ function openChapter(chapter: Opening, onCover: (cover: string) => void = () => 
   closeLine();
   $("trouble").hidden = true;
 
-  for (const [id, url] of [["next", chapter.next], ["previous", chapter.prev]] as const) {
-    const link = $<HTMLAnchorElement>(id);
-    link.hidden = !url;
-    link.href = url ? addressOf(url) : "";
+  for (const [name, url] of [[".to-next", chapter.next], [".to-previous", chapter.prev]] as const) {
+    for (const link of readerView.querySelectorAll<HTMLAnchorElement>(name)) {
+      link.classList.toggle("off", !url);
+      if (link.closest(".end")) link.hidden = !url;
+      url ? (link.href = addressOf(url)) : link.removeAttribute("href");
+    }
   }
+  resetSave();
+  $("save-title").textContent = title;
+  $<HTMLImageElement>("save-cover").removeAttribute("src");
   let started = false;
   let name = language.value === "auto" ? "" : LANGUAGES[language.value];
   const say = (state: { done: number; total: number; complete: boolean; found: number }) => {
+    translated = state;
+    showSaveState();
     started ||= state.done > 0;
     const finished = state.complete && state.done === state.total;
     $<HTMLProgressElement>("done").value = state.complete ? state.done / Math.max(1, state.total) : (state.done / Math.max(1, state.total)) * 0.5;
@@ -201,11 +235,19 @@ function openChapter(chapter: Opening, onCover: (cover: string) => void = () => 
     setup.querySelector(".amount")!.textContent = `${(loaded / 1e6).toFixed(0)} من ${(total / 1e6).toFixed(0)} م.ب، ثم يبقى محفوظاً`;
   });
 
+  reader?.stop();
   reader = new Reader(strip, chapter.images, language.value, {
     progress: say,
-    language: (code) => (name = LANGUAGES[code] ?? ""),
+    language: (code) => {
+      name = LANGUAGES[code] ?? "";
+      remember.write("last-language", code);
+    },
     tapped: openLine,
-    firstImage: (image) => onCover(coverOf(image)),
+    firstImage: (image) => {
+      const cover = coverOf(image);
+      $<HTMLImageElement>("save-cover").src = cover;
+      onCover(cover);
+    },
     failed: (error) => {
       console.error(error);
       const trouble = $("trouble");
@@ -217,6 +259,88 @@ function openChapter(chapter: Opening, onCover: (cover: string) => void = () => 
   });
   reader.start();
 }
+
+let toastTimer = 0;
+function toast(text: string | null, keep = false): void {
+  const note = $("toast");
+  clearTimeout(toastTimer);
+  note.hidden = !text;
+  note.textContent = text ?? "";
+  if (text && !keep) toastTimer = window.setTimeout(() => (note.hidden = true), 3500);
+}
+
+// ---- The download page ----
+const saveView = $("save");
+const saveForm = $<HTMLFormElement>("save-form");
+let translated = { done: 0, total: 0, complete: false };
+let saving: { page: number; count: number } | null = null;
+let saveRun = 0;
+
+function openSave(): void {
+  if (!saveView.hidden) return;
+  history.pushState({ save: true }, "");
+  saveView.hidden = false;
+  $("save-count").textContent = translated.complete ? `${reader?.pageCount ?? 0} صفحة` : "";
+}
+/** Another chapter: whatever was being saved is dropped. */
+function resetSave(): void {
+  saveView.hidden = true;
+  saveRun++;
+  saving = null;
+  $("saving").hidden = $("share").hidden = true;
+  saveForm.querySelector<HTMLButtonElement>(".go")!.disabled = false;
+}
+function showSaveState(): void {
+  if (translated.complete) $("save-count").textContent = `${reader?.pageCount ?? 0} صفحة`;
+  if (!saving) return;
+  const { done, total, complete } = translated;
+  const waiting = !saving.count;
+  // Translating is the longer part.
+  $("saving").querySelector("progress")!.value = waiting ? (0.7 * done) / Math.max(1, total) : 0.7 + (0.3 * saving.page) / saving.count;
+  $("saving").querySelector("p")!.textContent = waiting
+    ? `تُترجم بقية الصفحات أولاً: ${done} من ${total}${complete ? "" : "+"}`
+    : `تجهيز الصفحة ${Math.min(saving.page + 1, saving.count)} من ${saving.count}`;
+}
+saveForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!reader || saving) return;
+  const book = reader;
+  const run = ++saveRun;
+  const format = new FormData(saveForm).get("format") as Format;
+  const button = saveForm.querySelector<HTMLButtonElement>(".go")!;
+  const say = (text: string) => ($("saving").querySelector("p")!.textContent = text);
+  button.disabled = true;
+  $("saving").hidden = false;
+  $("share").hidden = true;
+  saving = { page: 0, count: 0 };
+  showSaveState();
+  await book.finished;
+  if (run !== saveRun) return;
+  saving.count = book.pageCount;
+  try {
+    const done = await saveChapter($("save-title").textContent!, format, book.pageCount, (page) => book.renderPage(page), (page) => {
+      if (saving) saving.page = page;
+      showSaveState();
+    }, () => run !== saveRun);
+    if (!done) return;
+    say(HOST === "android" ? "اكتمل التحميل. الملف في مجلد التنزيلات، داخل Foqaa" : "اكتمل التحميل. الملف في مجلد التنزيلات");
+    $("saving").querySelector("progress")!.value = 1;
+    $("share").hidden = !window.Foqaa?.share;
+    if (saveView.hidden) toast("اكتمل تحميل الفصل في مجلد التنزيلات");
+  } catch (error) {
+    console.error(error);
+    if (run !== saveRun) return;
+    say(error instanceof SaveProblem && error.code === "permission" ? "يحتاج الهاتف إلى السماح بالحفظ، ثم الضغط على «تحميل» مرة أخرى" : "لم يكتمل التحميل. ربما لا توجد مساحة كافية في الهاتف");
+  } finally {
+    if (run === saveRun) {
+      saving = null;
+      button.disabled = false;
+    }
+  }
+});
+for (const link of document.querySelectorAll(".to-save")) link.addEventListener("click", openSave);
+$("unsave").addEventListener("click", () => history.back());
+$("share").addEventListener("click", () => window.Foqaa?.share?.());
 
 /** A small picture of the chapter's opening for the home screen. */
 function coverOf(image: HTMLImageElement): string {
@@ -286,10 +410,11 @@ $("line").querySelector("button")!.addEventListener("click", closeLine);
 document.addEventListener("keydown", (event) => event.key === "Escape" && closeLine());
 
 document.addEventListener("click", (event) => {
-  const link = (event.target as Element).closest<HTMLAnchorElement>("#recent a, #end a");
+  const link = (event.target as Element).closest<HTMLAnchorElement>("#recent a, #reader a");
   if (!link || event.metaKey || event.ctrlKey || event.shiftKey) return;
   event.preventDefault();
-  void openLink(new URL(link.href).searchParams.get("url")!, true);
+  if (!link.href) return;
+  void openLink(new URL(link.href).searchParams.get("url")!, true, !!link.closest("#reader"));
 });
 
 let lastScroll = 0;
@@ -321,9 +446,13 @@ function route(): void {
   if (shared) void openLink(shared, false);
   else showHome();
 }
-window.addEventListener("popstate", route);
+window.addEventListener("popstate", () => {
+  // Leaving the download page only uncovers the reader: the download goes on.
+  if (!saveView.hidden) return void (saveView.hidden = true);
+  route();
+});
 $("relays").hidden = HOST !== "pages";
-$("size").textContent = HOST === "android" ? "من 25 إلى 65 م.ب" : "من 80 إلى 130 م.ب";
+$("size").textContent = HOST === "android" ? "الإنجليزية جاهزة، وغيرها نحو 25 م.ب" : "من 80 إلى 130 م.ب";
 $("elsewhere").hidden = HOST === "android";
 $("browse").hidden = HOST !== "android";
 $("browse").addEventListener("click", () => window.Foqaa?.browse(linkIn(input.value) || "https://www.google.com/"));
@@ -336,3 +465,5 @@ window.receivePage = async (url, html) => {
   showOpened(await readPage(html, url), url, true);
 };
 void isolate().then(route);
+// The phone app gets the translators of the last chapter's language ready before a link is pasted.
+if (HOST === "android") setTimeout(() => warmUp(remember.read("last-language", "en")), 600);

@@ -158,15 +158,34 @@ export function isChallenge(html: string): boolean {
   return /cf-chl|challenge-platform|just a moment|captcha/i.test(html.slice(0, 20_000));
 }
 
+/** Where the chapter's number stands in an address, such as 12 in /hero/chapter-12/ or ?episode_no=12. */
+function chapterNumber(address: string): { value: number; shape: string; at: (value: number) => string } | null {
+  const url = address.split("#")[0].replace(/\/+$/, "");
+  const start = url.indexOf("/", url.indexOf("//") + 2);
+  if (start < 0) return null;
+  const path = url.slice(start);
+  const named = [...path.matchAll(/(?:chapter|chap|episode|ep|ch|c|%D8%A7%D9%84%D9%81%D8%B5%D9%84|الفصل)(?:_no)?[-_/=.]?(\d+(?:[.-]\d{1,2}(?!\d))?)/gi)].at(-1);
+  const plain = named ?? /[-_/=](\d{1,4}(?:[.-]\d{1,2})?)$/.exec(path);
+  if (!plain) return null;
+  const from = start + plain.index! + plain[0].length - plain[1].length;
+  const [before, after] = [url.slice(0, from), url.slice(from + plain[1].length)];
+  return {
+    value: parseFloat(plain[1].replace("-", ".")),
+    // Some sites add words of their own after the number, so only what stands before it has to match.
+    shape: before.toLowerCase(),
+    at: (value) => before + value + after + (address.split("#")[0].endsWith("/") ? "/" : ""),
+  };
+}
+
 function findNeighbour($: cheerio.CheerioAPI, base: string, pageUrl: string, side: "next" | "prev"): string | null {
   const words =
     side === "next"
-      ? /^(next|next chapter|next episode|التالي|الفصل التالي|다음|다음화|다음 화)\s*[›»→>]*$/i
-      : /^[‹«←<]*\s*(prev|previous|previous chapter|previous episode|السابق|الفصل السابق|이전|이전화|이전 화)$/i;
+      ? /^[\s›»→>]*(next|next (?:chapter|episode|ch|ep)\.?|(?:الفصل )?(?:التالي|التالى|القادم)|다음 ?화?|次(?:の話|へ|話)?|下一[章话話页頁]|siguiente|próximo|suivant|selanjutnya|berikutnya|sonraki|следующая)[\s›»→>.]*$/i
+      : /^[\s‹«←<]*(prev|previous|(?:prev|previous) (?:chapter|episode|ch|ep)\.?|(?:الفصل )?السابق|이전 ?화?|前(?:の話|へ|話)?|上一[章话話页頁]|anterior|précédent|sebelumnya|önceki|предыдущая)[\s‹«←<.]*$/i;
   const selectors =
     side === "next"
-      ? ['link[rel="next"]', 'a[rel="next"]', "a.next_page", "a.ch-next-btn", "a._nextEpisode", "a.pg_next", ".nav-next a", "a.next-post"]
-      : ['link[rel="prev"]', 'a[rel="prev"]', "a.prev_page", "a.ch-prev-btn", "a._prevEpisode", "a.pg_prev", ".nav-previous a", "a.prev-post"];
+      ? ['link[rel="next"]', 'a[rel="next"]', "a.next_page", "a.ch-next-btn", "a._nextEpisode", "a.pg_next", ".nav-next a", "a.next-post", "a.nextchap", "a.next-chap", "a.next-chapter", "a#next-chapter", ".next-chapter a", "a.btn-next"]
+      : ['link[rel="prev"]', 'a[rel="prev"]', "a.prev_page", "a.ch-prev-btn", "a._prevEpisode", "a.pg_prev", ".nav-previous a", "a.prev-post", "a.prevchap", "a.prev-chap", "a.prev-chapter", "a#prev-chapter", ".prev-chapter a", "a.btn-prev"];
   const usable = (href: string | undefined) => {
     if (!href || href.startsWith("#")) return null;
     const url = absolute(href, base);
@@ -179,10 +198,27 @@ function findNeighbour($: cheerio.CheerioAPI, base: string, pageUrl: string, sid
   for (const element of $("a[href]").toArray()) {
     const node = $(element);
     const label = (node.text().trim() || node.attr("title") || node.attr("aria-label") || "").replace(/\s+/g, " ").trim();
-    if (words.test(label)) {
+    if (label.length < 40 && words.test(label)) {
       const url = usable(node.attr("href"));
       if (url) return url;
     }
   }
-  return null;
+
+  // No such button: look through the page's own list of chapters for the nearest number.
+  const here = chapterNumber(pageUrl);
+  if (!here) return null;
+  let nearest: { value: number; url: string } | null = null;
+  for (const element of $("a[href], option[value], option[data-redirect]").toArray()) {
+    const node = $(element);
+    const url = usable(node.attr("data-redirect") ?? node.attr("href") ?? node.attr("value"));
+    const there = url && chapterNumber(url);
+    if (!there || there.shape !== here.shape) continue;
+    const beyond = side === "next" ? there.value > here.value : there.value < here.value;
+    if (beyond && (!nearest || Math.abs(there.value - here.value) < Math.abs(nearest.value - here.value))) nearest = { value: there.value, url: url! };
+  }
+  if (nearest) return nearest.url;
+
+  // Nothing on the page: the address itself, one further.
+  const value = side === "next" ? Math.floor(here.value) + 1 : Math.ceil(here.value) - 1;
+  return value >= 0 ? here.at(value) : null;
 }

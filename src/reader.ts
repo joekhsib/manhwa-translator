@@ -2,8 +2,9 @@
 import { read, translate } from "./engines.ts";
 import { groupLines, type Block } from "./page/group.ts";
 import { FONT, WEIGHT } from "./page/layout.ts";
-import { letterBlock } from "./page/letter.ts";
-import { nextTile, Strip, type Tile } from "./page/strip.ts";
+import { letterBlock, type Lettered } from "./page/letter.ts";
+import { makeCanvas, nextTile, Strip, type Tile } from "./page/strip.ts";
+import type { Page } from "./save.ts";
 
 export interface ReaderEvents {
   progress(state: { done: number; total: number; complete: boolean; found: number }): void;
@@ -26,6 +27,10 @@ export class Reader {
   private placed: { box: Block; tile: Job }[] = [];
   private letters = document.createElement("div");
   private wake: (() => void)[] = [];
+  private lettered: Lettered[] = [];
+  private finish!: () => void;
+  /** Settles once every page is translated. */
+  readonly finished = new Promise<void>((resolve) => (this.finish = resolve));
 
   constructor(private root: HTMLElement, private sources: string[][], language: string, private events: ReaderEvents) {
     this.language = language;
@@ -35,9 +40,8 @@ export class Reader {
 
   start(): void {
     void this.load();
-    // Two at a time: one page is read while the one before it is translated.
-    void this.work();
-    void this.work();
+    // Several at a time: one page is read while those before it are translated.
+    for (let worker = 0; worker < 4; worker++) void this.work();
   }
 
   stop(): void {
@@ -51,6 +55,27 @@ export class Reader {
     this.signal();
   }
 
+  get pageCount(): number {
+    return this.strip.pages.filter((page) => page.image).length;
+  }
+
+  /** One of the chapter's pictures with its translation drawn in. */
+  async renderPage(index: number): Promise<Page> {
+    const page = this.strip.pages.filter((entry) => entry.image)[index];
+    const image = page.image!;
+    const canvas = makeCanvas(image.naturalWidth, image.naturalHeight);
+    const context = canvas.getContext("2d", { willReadFrequently: true })!;
+    context.imageSmoothingQuality = "high";
+    context.drawImage(image, 0, 0);
+    const scale = image.naturalWidth / this.strip.width;
+    context.scale(scale, scale);
+    context.translate(0, -page.top);
+    for (const block of this.lettered) if (block.bottom > page.top && block.top < page.top + page.height) block.paint(context);
+    const picture = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.88));
+    if (!picture) throw new Error(`page ${index + 1} is too large to draw`);
+    return { picture, width: canvas.width, height: canvas.height };
+  }
+
   private signal(): void {
     for (const wake of this.wake.splice(0)) wake();
   }
@@ -58,10 +83,11 @@ export class Reader {
   private report(): void {
     const done = this.jobs.filter((job) => job.state === "done").length;
     this.events.progress({ done, total: this.jobs.length, complete: this.complete, found: this.found });
+    if (this.complete && done === this.jobs.length) this.finish();
   }
 
   private async load(): Promise<void> {
-    const AHEAD = 4;
+    const AHEAD = 6;
     const loading: Promise<HTMLImageElement | null>[] = [];
     for (let index = 0; index < this.sources.length; index++) {
       while (loading.length < Math.min(this.sources.length, index + AHEAD)) loading.push(loadImage(this.sources[loading.length]));
@@ -173,7 +199,9 @@ export class Reader {
     if (this.stopped) return;
     blocks.forEach((block, index) => {
       if (!arabic[index]) return;
-      this.letters.append(letterBlock(strip, block, arabic[index], () => this.events.tapped(block.text, arabic[index])));
+      const lettered = letterBlock(strip, block, arabic[index], () => this.events.tapped(block.text, arabic[index]));
+      this.lettered.push(lettered);
+      this.letters.append(lettered.elements);
       this.found++;
     });
   }

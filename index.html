@@ -62,7 +62,7 @@
 
     <main id="reader" class="reader" hidden>
       <header class="bar">
-        <button type="button" id="back" aria-label="رجوع">
+        <button type="button" id="back" class="round" aria-label="رجوع">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7" /></svg>
         </button>
         <div class="heading">
@@ -78,11 +78,17 @@
         <img src="/logo.svg" alt="" width="54" height="72" />
         <p>نهاية الفصل</p>
         <nav>
-          <a id="next">الفصل التالي</a>
-          <a id="previous">الفصل السابق</a>
+          <a class="to-next primary">الفصل التالي</a>
+          <button type="button" class="to-save">تحميل الفصل</button>
+          <a class="to-previous">الفصل السابق</a>
           <button type="button" id="again">فصل آخر</button>
         </nav>
       </div>
+      <nav class="dock" aria-label="التنقل بين الفصول">
+        <a class="to-previous"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7" /></svg>السابق</a>
+        <button type="button" class="to-save"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m-5-4.5 5 5 5-5M5 20h14" /></svg>تحميل</button>
+        <a class="to-next">التالي<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7" /></svg></a>
+      </nav>
       <div id="setup" class="setup" hidden>
         <img src="/logo.svg" alt="" width="42" height="56" />
         <div>
@@ -99,6 +105,36 @@
         </button>
       </div>
     </main>
+    <main id="save" class="save" hidden>
+      <header class="bar">
+        <button type="button" id="unsave" class="round" aria-label="رجوع إلى القراءة">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7" /></svg>
+        </button>
+        <h1>تحميل الفصل</h1>
+      </header>
+      <form id="save-form">
+        <div class="book">
+          <div class="cover"><img id="save-cover" alt="" /></div>
+          <div>
+            <p id="save-title" dir="auto"></p>
+            <p id="save-count"></p>
+          </div>
+        </div>
+        <fieldset>
+          <legend>صيغة الملف</legend>
+          <label><input type="radio" name="format" value="pdf" checked /><span>PDF<small>يفتح على أي هاتف</small></span></label>
+          <label><input type="radio" name="format" value="cbz" /><span>CBZ<small>لتطبيقات قراءة المانجا</small></span></label>
+          <label><input type="radio" name="format" value="zip" /><span>صور<small>ملف ZIP فيه كل الصفحات</small></span></label>
+        </fieldset>
+        <button class="go"><span>تحميل</span></button>
+        <div id="saving" hidden>
+          <progress max="1" value="0" aria-label="تقدّم التحميل"></progress>
+          <p role="status"></p>
+        </div>
+        <button type="button" id="share" class="second" hidden>مشاركة الملف</button>
+      </form>
+    </main>
+    <p id="toast" class="toast" role="status" hidden></p>
     <p id="outdated" class="outdated" hidden>يحتاج التطبيق إلى تحديث محرك المتصفح في الهاتف: «Android System WebView» أو «Chrome» من متجر Google Play.</p>
     <script type="module" src="/src/main.ts"></script>
   </body>
