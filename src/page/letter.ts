@@ -50,13 +50,13 @@ export function letterBlock(strip: Strip, block: Block, arabic: string, onTap: (
   });
 
   const dark = luminance(cleaned.background) < 0.3;
-  const paper = dark ? [255, 255, 255] : [20, 16, 26];
+  const paper = dark ? [255, 255, 255] : [13, 13, 13];
   const ink = cleaned.ink && contrast(cleaned.ink, cleaned.background) >= 4.5 ? cleaned.ink : paper;
   const words = document.createElement("button");
   words.type = "button";
   words.className = cleaned.plain ? "words" : "words on-art";
   words.style.color = css(ink);
-  words.style.setProperty("--edge", dark ? "#14101a" : "#fff");
+  words.style.setProperty("--edge", dark ? "#0d0d0d" : "#fff");
   words.style.fontSize = unit(size);
   words.style.lineHeight = String(LEADING);
   place(words, { ...room, x: room.x + view.x, y: room.y + view.y });
