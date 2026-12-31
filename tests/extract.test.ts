@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { extractChapter } from "../shared/extract.ts";
+import { chaptersOn, extractChapter, seriesTitle } from "../shared/extract.ts";
 
 const PAGE = "https://comics.example/series/hero/chapter-12/";
 const names = (urls: string[]) => urls.map((url) => new URL(url).pathname.split("/").pop());
@@ -85,4 +85,24 @@ test("with nothing on the page, the address itself gives the neighbours", () => 
 test("buttons in other languages are understood", () => {
   const chapter = extractChapter(`<a href="/n">الفصل التالي »</a><a href="/p">« Previous Chapter</a>`, PAGE);
   assert.deepEqual([chapter.next, chapter.prev], ["https://comics.example/n", "https://comics.example/p"]);
+});
+
+test("chapters of one work share a key and a clean title", () => {
+  const page = (n: number) => extractChapter(`<meta property="og:title" content="Solo Hero - Chapter ${n} | Best Comics"><div class="breadcrumb"><a href="/">Home</a><a href="/series/hero/">Solo Hero</a></div><select><option value="/series/hero/chapter-1/">1</option><option value="/series/hero/chapter-2/">2</option></select>`, `https://comics.example/series/hero/chapter-${n}/`).series!;
+  assert.equal(page(12).key, page(3).key);
+  assert.equal(page(12).title, "Solo Hero");
+  assert.equal(page(12).url, "https://comics.example/series/hero/");
+  assert.equal(page(12).number, 12);
+  assert.deepEqual(page(12).chapters.map((chapter) => chapter.number), [12, 2, 1]);
+});
+
+test("a work's own page gives the full list", () => {
+  const list = Array.from({ length: 40 }, (_, i) => `<li><a href="/series/hero/chapter-${i + 1}/">Chapter ${i + 1}</a></li>`).join("");
+  const chapters = chaptersOn(`<ul>${list}</ul><a href="/series/other/chapter-9/">x</a>`, "https://comics.example/series/hero/", "https://comics.example/series/hero/chapter-");
+  assert.equal(chapters.length, 40);
+  assert.deepEqual(chapters[0], { number: 40, url: "https://comics.example/series/hero/chapter-40/" });
+});
+
+test("titles lose their chapter, not their name", () => {
+  for (const [full, short] of [["The Returned Hero – Chapter 12", "The Returned Hero"], ["Tower of God Season 1 Ep. 5", "Tower of God"], ["قاتل التنين الفصل 7", "قاتل التنين"], ["나 혼자만 레벨업 12화", "나 혼자만 레벨업"], ["Omniscient Reader", "Omniscient Reader"], ["Chapter 5", "Chapter 5"]]) assert.equal(seriesTitle(full), short);
 });

@@ -1,5 +1,5 @@
 import type { Config } from "@netlify/functions";
-import { extractChapter, isChallenge } from "../../shared/extract.ts";
+import { chaptersOn, extractChapter, isChallenge } from "../../shared/extract.ts";
 import { mangadexChapter } from "../../shared/mangadex.ts";
 import { decodeHtml, FetchProblem, parseHttpUrl, readLimited, safeFetch, sniffImage } from "../lib/safe-fetch.ts";
 
@@ -9,7 +9,8 @@ const getJson = async (address: string) => {
 };
 
 export default async (request: Request) => {
-  const input = new URL(request.url).searchParams.get("url") ?? "";
+  const query = new URL(request.url).searchParams;
+  const input = query.get("url") ?? "";
   try {
     const url = parseHttpUrl(input.trim());
     const mangadex = await mangadexChapter(url.href, getJson);
@@ -22,12 +23,15 @@ export default async (request: Request) => {
     const type = response.headers.get("content-type");
     if (type?.startsWith("image/")) {
       await response.body?.cancel();
-      return Response.json({ title: "", images: [finalUrl], next: null, prev: null, source: finalUrl });
+      return Response.json({ title: "", images: [finalUrl], next: null, prev: null, series: null, source: finalUrl });
     }
     const bytes = await readLimited(response, 8_000_000);
-    if (sniffImage(bytes)) return Response.json({ title: "", images: [finalUrl], next: null, prev: null, source: finalUrl });
+    if (sniffImage(bytes)) return Response.json({ title: "", images: [finalUrl], next: null, prev: null, series: null, source: finalUrl });
 
     const html = decodeHtml(bytes, type);
+    // A work's own page, asked for its list of chapters.
+    const list = query.get("list");
+    if (list) return Response.json({ chapters: chaptersOn(html, finalUrl, list) });
     const chapter = extractChapter(html, finalUrl);
     if (!chapter.images.length) {
       return Response.json({ error: isChallenge(html) ? "site_refused" : "no_images" }, { status: 422 });

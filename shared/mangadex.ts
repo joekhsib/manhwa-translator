@@ -1,5 +1,5 @@
 // MangaDex builds its reader pages with scripts, but offers the same data openly.
-import type { Chapter } from "./extract.ts";
+import type { Chapter, ChapterLink } from "./extract.ts";
 
 const CHAPTER = /^https:\/\/mangadex\.org\/chapter\/([0-9a-f-]{36})/i;
 
@@ -13,22 +13,24 @@ export async function mangadexChapter(url: string, getJson: (address: string) =>
   const manga = info.data?.relationships?.find((entry: any) => entry.type === "manga")?.attributes?.title ?? {};
   const mangaId = info.data?.relationships?.find((entry: any) => entry.type === "manga")?.id;
   const group = info.data?.relationships?.find((entry: any) => entry.type === "scanlation_group")?.id;
-  const neighbours = await nearby(api, mangaId, attributes.translatedLanguage, group, id, getJson).catch(() => [null, null]);
+  const chapters = await listed(api, mangaId, attributes.translatedLanguage, group, getJson).catch((): ChapterLink[] => []);
+  const here = chapters.findIndex((chapter) => chapter.url.endsWith(id));
+  const name = String(Object.values(manga)[0] ?? "MangaDex");
   return {
     title: [Object.values(manga)[0], attributes.chapter && `Ch. ${attributes.chapter}`].filter(Boolean).join(" – "),
     images: server.chapter.data.map((file: string) => `${server.baseUrl}/data/${server.chapter.hash}/${file}`),
-    next: neighbours[0],
-    prev: neighbours[1],
+    // The list runs from the newest to the oldest.
+    next: here > 0 ? chapters[here - 1].url : null,
+    prev: here >= 0 ? chapters[here + 1]?.url ?? null : null,
+    series: { key: `mangadex:${mangaId}`, title: name, url: null, number: parseFloat(attributes.chapter) || null, chapters },
   };
 }
 
-async function nearby(api: string, manga: string, language: string, group: string | undefined, id: string, getJson: (address: string) => Promise<any>) {
+async function listed(api: string, manga: string, language: string, group: string | undefined, getJson: (address: string) => Promise<any>): Promise<ChapterLink[]> {
   const query = `translatedLanguage[]=${language}${group ? `&groups[]=${group}` : ""}`;
   const { volumes } = await getJson(`${api}/manga/${manga}/aggregate?${query}`);
-  const chapters = Object.values<any>(volumes)
+  return Object.values<any>(volumes)
     .flatMap((volume) => Object.values<any>(volume.chapters))
-    .sort((a, b) => parseFloat(a.chapter) - parseFloat(b.chapter));
-  const here = chapters.findIndex((chapter) => chapter.id === id || chapter.others?.includes(id));
-  const link = (chapter: any) => (chapter ? `https://mangadex.org/chapter/${chapter.id}` : null);
-  return here < 0 ? [null, null] : [link(chapters[here + 1]), link(chapters[here - 1])];
+    .map((chapter) => ({ number: parseFloat(chapter.chapter) || 0, url: `https://mangadex.org/chapter/${chapter.id}` }))
+    .sort((a, b) => b.number - a.number);
 }

@@ -3,6 +3,7 @@ package io.github.joekhsib.foqaa;
 import ai.onnxruntime.OrtException;
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Intent;
@@ -219,7 +220,14 @@ public final class MainActivity extends Activity {
 
         @Override
         public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-            return !HOST.equals(request.getUrl().getHost());
+            if (HOST.equals(request.getUrl().getHost())) return false;
+            // A link out of the app, such as the owner's Telegram.
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, request.getUrl()));
+            } catch (ActivityNotFoundException nothingOpensIt) {
+                Log.w("Foqaa", "no app for " + request.getUrl());
+            }
+            return true;
         }
 
         @Override

@@ -2,11 +2,25 @@
 import * as cheerio from "cheerio";
 import type { Element } from "domhandler";
 
+export interface ChapterLink { number: number; url: string }
+
+/** The work a chapter belongs to. */
+export interface Series {
+  /** The same for every chapter of one work. */
+  key: string;
+  title: string;
+  url: string | null;
+  number: number | null;
+  /** The chapters that the page links to, newest first. */
+  chapters: ChapterLink[];
+}
+
 export interface Chapter {
   title: string;
   images: string[];
   next: string | null;
   prev: string | null;
+  series: Series | null;
 }
 
 const LAZY_ATTRIBUTES = [
@@ -97,6 +111,7 @@ export function extractChapter(html: string, pageUrl: string): Chapter {
     images: [],
     next: absolute(config?.nextUrl, base),
     prev: absolute(config?.prevUrl, base),
+    series: findSeries($, base, pageUrl, title),
   };
   Object.assign(chapter, {
     next: chapter.next ?? findNeighbour($, base, pageUrl, "next"),
@@ -156,6 +171,52 @@ export function extractChapter(html: string, pageUrl: string): Chapter {
 /** The site answered with a bot check instead of its page. */
 export function isChallenge(html: string): boolean {
   return /cf-chl|challenge-platform|just a moment|captcha/i.test(html.slice(0, 20_000));
+}
+
+/** "Hero – Chapter 12 | Some site" to "Hero". */
+export function seriesTitle(title: string): string {
+  const cut = title
+    .replace(/[\s\-–—:|,،~()[\]]*(?:\b(?:vol(?:ume)?|season|s)\.?\s*\d+[\s\-–—:|,]*)?(?:\b(?:chapter|chap|ch|episode|ep)\b\.?|الفصل|فصل|الحلقة|第)\s*[-:#]?\s*\d.*$/i, "")
+    .replace(/\s*제?\s*\d+\s*[화회].*$/, "")
+    .replace(/^\s*(?:read|قراءة|مانهوا|مانجا|manga|manhwa)\s+/i, "")
+    .trim();
+  return cut || title;
+}
+
+function findSeries($: cheerio.CheerioAPI, base: string, pageUrl: string, title: string): Series | null {
+  const here = chapterNumber(pageUrl);
+  if (!here) return null;
+  const page = pageUrl.split("#")[0];
+  const { host } = new URL(page);
+  const home = (url: string) => new URL(url).pathname.length <= 1;
+  const parents = $("a[href]")
+    .toArray()
+    .map((element) => absolute($(element).attr("href"), base))
+    .filter((url): url is string => !!url && new URL(url).host === host && !home(url) && page !== url && page.startsWith(url.replace(/\/?$/, "/")));
+  const trail = $('.allc a, [class*="breadcrumb"] a, .headpost a').toArray().map((element) => absolute($(element).attr("href"), base))
+    .filter((url): url is string => !!url && new URL(url).host === host && !home(url) && !chapterNumber(url)?.shape.startsWith(here.shape));
+  const url = trail.at(-1) ?? parents.sort((a, b) => b.length - a.length)[0] ?? null;
+  return { key: here.shape, title: seriesTitle(title.replace(/\s+/g, " ").slice(0, 160)), url, number: here.value, chapters: linkedChapters($, base, pageUrl, here.shape) };
+}
+
+function linkedChapters($: cheerio.CheerioAPI, base: string, pageUrl: string, shape: string): ChapterLink[] {
+  const found = new Map<number, string>();
+  const add = (address: string | null | undefined) => {
+    const url = absolute(address ?? undefined, base);
+    const there = url && chapterNumber(url);
+    if (there && there.shape === shape && !found.has(there.value)) found.set(there.value, url!.split("#")[0]);
+  };
+  add(pageUrl);
+  for (const element of $("a[href], option[value], option[data-redirect]").toArray()) {
+    const node = $(element);
+    add(node.attr("data-redirect") ?? node.attr("href") ?? node.attr("value"));
+  }
+  return [...found].map(([number, url]) => ({ number, url })).sort((a, b) => b.number - a.number);
+}
+
+/** The chapters of the work `key` that a page of the site links to, such as the work's own page. */
+export function chaptersOn(html: string, pageUrl: string, key: string): ChapterLink[] {
+  return linkedChapters(cheerio.load(html), pageUrl, pageUrl, key);
 }
 
 /** Where the chapter's number stands in an address, such as 12 in /hero/chapter-12/ or ?episode_no=12. */

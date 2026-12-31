@@ -3,10 +3,11 @@ import "@fontsource/baloo-bhaijaan-2/latin-600.css";
 import "@fontsource/baloo-bhaijaan-2/arabic-800.css";
 import "@fontsource-variable/readex-pro/wght.css";
 import "./style.css";
-import { BASE, bookmark, handedChapter, HOST, imageAddresses, isolate, openChapterPage, readPage, type Opened } from "./backend.ts";
+import { BASE, bookmark, handedChapter, HOST, imageAddresses, isolate, openChapterList, openChapterPage, readPage, type Opened } from "./backend.ts";
 import { onDownload, warmUp } from "./engines.ts";
 import { openFiles } from "./files.ts";
 import { Reader, type ReaderEvents } from "./reader.ts";
+import type { ChapterLink } from "../shared/extract.ts";
 import type { Line } from "./ocr/worker.ts";
 import { saveChapter, SaveProblem, type Format } from "./save.ts";
 
@@ -45,7 +46,16 @@ declare global {
     onRead?: (id: number, answer: { korean: boolean; lines: Line[] } | { error: string }) => void;
   }
 }
-interface Recent { title: string; url: string; cover?: string }
+/** A work on the home screen, with what is known of its chapters. */
+interface Work {
+  key: string;
+  title: string;
+  url: string | null;
+  cover?: string;
+  last: { url: string; number: number | null; title: string };
+  chapters: ChapterLink[];
+  read: string[];
+}
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const home = $("home");
@@ -91,6 +101,7 @@ function showProblem(code: string | null): void {
 
 function showHome(): void {
   resetSave();
+  hideWork();
   hideLoading();
   awaitingFirst = false;
   forget();
@@ -104,31 +115,163 @@ function showHome(): void {
   showRecent();
 }
 
+const works = {
+  all: () => remember.read<Work[]>("works", []),
+  find: (key: string) => works.all().find((work) => work.key === key),
+  /** Puts `work` at the front. */
+  keep(work: Work): void {
+    remember.write("works", [work, ...works.all().filter((other) => other.key !== work.key)].slice(0, 40));
+  },
+  /** Changes a work where it stands. */
+  update(key: string, change: Partial<Work>): void {
+    remember.write("works", works.all().map((work) => (work.key === key ? { ...work, ...change } : work)));
+  },
+  remove(key: string): void {
+    remember.write("works", works.all().filter((work) => work.key !== key));
+  },
+};
+
+function mergeChapters(newer: ChapterLink[], older: ChapterLink[]): ChapterLink[] {
+  const byNumber = new Map(older.map((chapter) => [chapter.number, chapter]));
+  for (const chapter of newer) byNumber.set(chapter.number, chapter);
+  return [...byNumber.values()].sort((a, b) => b.number - a.number).slice(0, 2000);
+}
+
+// Chapters that an earlier version remembered one by one.
+for (const old of remember.read<{ title: string; url: string; cover?: string }[]>("recent", []).reverse()) {
+  const number = /(?:chapter|chap|episode|ep|ch)[-_/=. ]*(\d+(?:\.\d+)?)/i.exec(decodeURIComponent(old.url))?.[1];
+  const key = number ? old.url.split("#")[0].replace(/\/+$/, "").replace(/\d+(?:[.-]\d{1,2})?$/, "").toLowerCase() : old.url;
+  const known = works.find(key);
+  works.keep({
+    key, title: number ? old.title.replace(/[\s\-–—:|,]*\b(?:chapter|episode|ep|ch)\b.*$/i, "") || old.title : old.title, url: null, cover: known?.cover ?? old.cover,
+    last: { url: old.url, number: number ? parseFloat(number) : null, title: old.title },
+    chapters: number ? mergeChapters([{ number: parseFloat(number), url: old.url }], known?.chapters ?? []) : [],
+    read: [...new Set([...(known?.read ?? []), old.url])],
+  });
+}
+remember.write("recent", []);
+
+const chapterName = (number: number | null, title = "") => (number === null ? title || "فصل" : `الفصل ${number}`);
+
+function coverFor(work: Work): HTMLImageElement {
+  const image = new Image();
+  image.alt = "";
+  image.src = work.cover ?? `${BASE}logo.svg`;
+  if (!work.cover) image.className = "blank";
+  return image;
+}
+
 function showRecent(): void {
-  const recent = remember.read<Recent[]>("recent", []);
+  const all = works.all();
   const section = $("recent");
-  section.hidden = !recent.length;
+  section.hidden = !all.length;
   section.querySelector("ul")!.replaceChildren(
-    ...recent.map(({ title, url, cover }) => {
+    ...all.map((work) => {
       const item = document.createElement("li");
       const link = document.createElement("a");
-      link.href = addressOf(url);
+      link.href = `${BASE}?work=${encodeURIComponent(work.key)}`;
       const picture = document.createElement("div");
       picture.className = "cover";
-      const image = new Image();
-      image.alt = "";
-      image.src = cover ?? `${BASE}logo.svg`;
-      if (!cover) image.className = "blank";
-      picture.append(image);
+      picture.append(coverFor(work));
       const name = document.createElement("span");
       name.dir = "auto";
-      name.textContent = title || url;
-      link.append(picture, name);
+      name.textContent = work.title;
+      const last = document.createElement("small");
+      last.textContent = work.last.number === null ? "" : chapterName(work.last.number);
+      link.append(picture, name, last);
+      link.addEventListener("click", (event) => {
+        event.preventDefault();
+        history.pushState({ work: work.key }, "", BASE);
+        showWork(work.key);
+      });
       item.append(link);
       return item;
     }),
   );
 }
+
+// ---- A work's page: its chapters ----
+const workView = $("work");
+let shown = "";
+let refreshed = 0;
+
+function drawWork(work: Work): void {
+  const cover = $<HTMLImageElement>("work-cover");
+  const picture = coverFor(work);
+  cover.src = picture.src;
+  cover.className = picture.className;
+  $("work-title").textContent = work.title;
+  $("resume").textContent = `متابعة: ${chapterName(work.last.number, work.last.title)}`;
+  const read = new Set(work.read);
+  const chapters = work.chapters.length ? work.chapters : [{ number: NaN, url: work.last.url }];
+  $("work-list").replaceChildren(
+    ...chapters.map((chapter) => {
+      const item = document.createElement("li");
+      const link = document.createElement("a");
+      link.href = addressOf(chapter.url);
+      const isLast = chapter.url === work.last.url;
+      link.className = isLast ? "read last" : read.has(chapter.url) ? "read" : "";
+      const name = document.createElement("span");
+      name.textContent = Number.isNaN(chapter.number) ? work.last.title : chapterName(chapter.number);
+      const mark = document.createElement("small");
+      mark.textContent = isLast ? "آخر ما قرأته" : read.has(chapter.url) ? "مقروء" : "";
+      link.append(name, mark);
+      item.append(link);
+      return item;
+    }),
+  );
+}
+
+function countChapters(work: Work): string {
+  const count = work.chapters.length;
+  return count > 2 && count < 11 ? `${count} فصول` : count === 2 ? "فصلان" : count === 1 ? "فصل واحد" : `${count} فصلاً`;
+}
+
+function showWork(key: string): void {
+  const work = works.find(key);
+  if (!work) return;
+  shown = key;
+  workView.hidden = false;
+  workView.scrollTop = 0;
+  drawWork(work);
+  void refreshWork(work);
+}
+
+/** Asks the site for the list, which may be longer or newer than what the last chapter's page showed. */
+async function refreshWork(work: Work): Promise<void> {
+  const current = ++refreshed;
+  const status = $("work-count");
+  status.textContent = "جاري تحميل قائمة الفصول…";
+  let found: ChapterLink[] = [];
+  if (work.url) found = await openChapterList(work.url, work.key).catch(() => []);
+  if (found.length < 2) {
+    const chapter = await openChapterPage(work.last.url).catch((): Opened => ({ error: "unreachable" }));
+    if (!("error" in chapter) && chapter.series?.key === work.key) found = mergeChapters(chapter.series.chapters, found);
+  }
+  const latest = works.find(work.key);
+  if (!latest) return;
+  const chapters = mergeChapters(found, latest.chapters);
+  works.update(work.key, { chapters });
+  if (current !== refreshed || shown !== work.key) return;
+  const place = workView.scrollTop;
+  drawWork({ ...latest, chapters });
+  workView.scrollTop = place;
+  status.textContent = countChapters({ ...latest, chapters });
+}
+
+function hideWork(): void {
+  workView.hidden = true;
+  shown = "";
+}
+$("unwork").addEventListener("click", () => history.back());
+$("resume").addEventListener("click", () => {
+  const work = works.find(shown);
+  if (work) void openLink(work.last.url, true);
+});
+$("remove").addEventListener("click", () => {
+  works.remove(shown);
+  history.back();
+});
 
 const addressOf = (url: string) => `${BASE}?url=${encodeURIComponent(url)}`;
 
@@ -247,21 +390,29 @@ function showOpened(chapter: Opened, url: string, push: boolean): void {
     return showProblem(chapter.error);
   }
   if (push) history.pushState(null, "", addressOf(url));
-  const recent = remember.read<Recent[]>("recent", []).filter((entry) => entry.url !== url);
-  const latest: Recent = { title: chapter.title, url };
-  const save = () => remember.write("recent", [latest, ...recent].slice(0, 10));
-  save();
+  const series = chapter.series ?? { key: url, title: chapter.title, url: null, number: null, chapters: [] };
+  const known = works.find(series.key);
+  works.keep({
+    key: series.key,
+    title: known?.title ?? series.title,
+    url: series.url ?? known?.url ?? null,
+    cover: known?.cover,
+    last: { url, number: series.number, title: chapter.title },
+    chapters: mergeChapters(series.chapters, known?.chapters ?? []),
+    read: [...new Set([...(known?.read ?? []), url])],
+  });
   const ready = prepared?.url === url ? prepared : null;
   if (ready) prepared = null;
   openChapter({ ...chapter, images: chapter.images.map((image) => imageAddresses(image, chapter.source)) }, (cover) => {
-    latest.cover = cover;
-    save();
+    // The cover of the first chapter that was opened stays.
+    if (!known?.cover) works.update(series.key, { cover });
   }, ready);
 }
 
 function openChapter(chapter: Opening, onCover: (cover: string) => void = () => {}, ready: Prepared | null = null): void {
   if (!ready) forget();
   home.hidden = true;
+  hideWork();
   readerView.hidden = false;
   readerView.classList.remove("hide-bar");
   window.scrollTo(0, 0);
@@ -511,7 +662,7 @@ $("line").querySelector("button")!.addEventListener("click", closeLine);
 document.addEventListener("keydown", (event) => event.key === "Escape" && closeLine());
 
 document.addEventListener("click", (event) => {
-  const link = (event.target as Element).closest<HTMLAnchorElement>("#recent a, #reader a");
+  const link = (event.target as Element).closest<HTMLAnchorElement>("#work-list a, #reader a");
   if (!link || event.metaKey || event.ctrlKey || event.shiftKey) return;
   event.preventDefault();
   if (!link.href) return;
@@ -544,12 +695,17 @@ function route(): void {
   }
   const query = new URLSearchParams(location.search);
   const shared = query.get("url") || query.get("text");
-  if (shared) void openLink(shared, false);
-  else showHome();
+  if (shared) return void openLink(shared, false);
+  showHome();
+  if (history.state?.work) showWork(history.state.work);
 }
 window.addEventListener("popstate", () => {
   // Leaving the download page only uncovers the reader: the download goes on.
   if (!saveView.hidden) return void (saveView.hidden = true);
+  if (!workView.hidden && !history.state?.work) {
+    hideWork();
+    return showRecent();
+  }
   route();
 });
 $("relays").hidden = HOST !== "pages";

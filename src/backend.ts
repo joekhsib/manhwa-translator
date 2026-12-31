@@ -4,7 +4,7 @@
 //   published next to the app, and pages of other sites arrive through open
 //   relays, because browsers may not read them directly.
 // - android: the phone app answers the same kind of addresses itself.
-import type { Chapter } from "../shared/extract.ts";
+import type { Chapter, ChapterLink } from "../shared/extract.ts";
 
 export const HOST: "netlify" | "pages" | "android" = import.meta.env.VITE_HOST;
 export const BASE = import.meta.env.BASE_URL;
@@ -32,7 +32,7 @@ export async function openChapterPage(url: string): Promise<Opened> {
     return { error: "bad_url" };
   }
   if (!/^https?:$/.test(page.protocol) || !page.hostname.includes(".")) return { error: "bad_url" };
-  if (/\.(jpe?g|png|webp|avif)$/i.test(page.pathname)) return { title: "", images: [page.href], next: null, prev: null, source: page.href };
+  if (/\.(jpe?g|png|webp|avif)$/i.test(page.pathname)) return { title: "", images: [page.href], next: null, prev: null, series: null, source: page.href };
 
   if (HOST === "android") return openOnPhone(page.href);
 
@@ -62,7 +62,7 @@ async function openOnPhone(url: string): Promise<Opened> {
 
   const response = await get(url);
   const source = response.headers.get("x-final-url") ?? url;
-  if (response.headers.get("x-type")?.startsWith("image/")) return { title: "", images: [source], next: null, prev: null, source };
+  if (response.headers.get("x-type")?.startsWith("image/")) return { title: "", images: [source], next: null, prev: null, series: null, source };
   if (response.status === 404 || response.status === 410) return { error: "not_found" };
   if (response.status === 502) return { error: "unreachable" };
   return response.ok ? readPage(await response.text(), source) : { error: "site_refused" };
@@ -73,6 +73,30 @@ export async function readPage(html: string, source: string): Promise<Opened> {
   const { extractChapter, isChallenge } = await import("../shared/extract.ts");
   const chapter = extractChapter(html, source);
   return chapter.images.length ? { ...chapter, source } : { error: isChallenge(html) ? "site_refused" : "no_images" };
+}
+
+/** The chapters that a work's own page lists, newest first. Empty when the page can't be had. */
+export async function openChapterList(url: string, key: string): Promise<ChapterLink[]> {
+  if (HOST === "netlify") {
+    const response = await fetch(`/api/chapter?url=${encodeURIComponent(url)}&list=${encodeURIComponent(key)}`);
+    return response.ok ? (await response.json()).chapters : [];
+  }
+  const { chaptersOn } = await import("../shared/extract.ts");
+  if (HOST === "android") {
+    const response = await fetch(`/api/page?url=${encodeURIComponent(url)}`);
+    return response.ok ? chaptersOn(await response.text(), response.headers.get("x-final-url") ?? url, key) : [];
+  }
+  for (const relay of PAGE_RELAYS) {
+    try {
+      const [address, init] = relay(url);
+      const response = await fetch(address, { ...init, signal: AbortSignal.timeout(25_000) });
+      const chapters = response.ok ? chaptersOn(await response.text(), url, key) : [];
+      if (chapters.length) return chapters;
+    } catch {
+      // The next one may be up.
+    }
+  }
+  return [];
 }
 
 /** The addresses to try for one page image, in order. */

@@ -34,7 +34,7 @@
       </form>
 
       <section id="recent" hidden>
-        <h2>آخر الفصول</h2>
+        <h2>آخر المانهوا</h2>
         <ul></ul>
       </section>
 
@@ -57,7 +57,12 @@
         <p>على الكمبيوتر: سحب الزر إلى شريط الإشارات. على الهاتف: حفظ أي صفحة كإشارة، ثم تعديلها ولصق الكود مكان العنوان.</p>
       </details>
 
-      <p class="about">الترجمة تتم على هذا الجهاز، بلا حساب ولا اشتراك. يُنزَّل محرك كل لغة مرة واحدة (<span id="size"></span>). <span id="relays" hidden>صفحة الفصل وصوره تصل عبر خدمات مفتوحة مثل Jina Reader وwsrv.nl.</span> <a href="licenses.txt">التراخيص</a></p>
+      <p class="about">الترجمة تتم على هذا الجهاز، بلا حساب ولا اشتراك. يُنزَّل محرك كل لغة مرة واحدة (<span id="size"></span>). <span id="relays" hidden>صفحة الفصل وصوره تصل عبر خدمات مفتوحة مثل Jina Reader وwsrv.nl.</span> </p>
+      <p class="owner">
+        <bdi dir="ltr">© 2026 Musakage</bdi>
+        <a href="https://t.me/Musakage" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 4 3 11l5.5 2L18 6.5 10.5 14.500V20l3-3.5 4 3z" /></svg><bdi>@Musakage</bdi></a>
+        <a href="licenses.txt">التراخيص</a>
+      </p>
     </main>
 
     <main id="reader" class="reader" hidden>
@@ -103,6 +108,26 @@
         <button type="button" aria-label="إغلاق">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
         </button>
+      </div>
+    </main>
+    <main id="work" class="save work" hidden>
+      <header class="bar">
+        <button type="button" id="unwork" class="round" aria-label="رجوع">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7" /></svg>
+        </button>
+        <h1>الفصول</h1>
+      </header>
+      <div class="inside">
+        <div class="book">
+          <div class="cover"><img id="work-cover" alt="" /></div>
+          <div>
+            <p id="work-title" dir="auto"></p>
+            <p id="work-count" role="status"></p>
+          </div>
+        </div>
+        <button type="button" id="resume" class="go"></button>
+        <ol id="work-list"></ol>
+        <button type="button" id="remove" class="quiet">إزالة هذه المانهوا من القائمة</button>
       </div>
     </main>
     <div id="loading" class="loading lines" hidden>

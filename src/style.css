@@ -104,7 +104,7 @@ h2 { margin: 0 0 10px; font: 600 19px/1.4 var(--comic); }
 .cover { display: grid; place-items: center; width: 108px; height: 152px; border-radius: 16px; overflow: hidden; background: radial-gradient(circle, #3a3a3a 1.6px, transparent 2px) 0 0 / 11px 11px, var(--soot); }
 .cover img { width: 100%; height: 100%; object-fit: cover; object-position: top; filter: grayscale(1); }
 .cover img.blank { width: 42px; height: 56px; object-fit: contain; opacity: 0.55; }
-#recent span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; margin-top: 7px; font-size: 13px; line-height: 1.5; color: var(--silver); text-align: right; }
+#recent span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin-top: 7px; font-size: 13px; line-height: 1.5; color: var(--silver); text-align: right; }
 
 .ways { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 12px; }
 .way { position: relative; display: flex; align-items: center; gap: 12px; min-height: 68px; padding: 12px 16px; border: 0; border-radius: 20px; background: var(--soot); font-weight: 500; line-height: 1.45; text-align: start; cursor: pointer; }
@@ -116,7 +116,9 @@ h2 { margin: 0 0 10px; font: 600 19px/1.4 var(--comic); }
   .ways:has(#browse:not([hidden])) .way { flex-direction: column; align-items: start; gap: 8px; padding: 16px; }
 }
 .about { margin: 0; font-size: 14px; color: #a3a3a3; }
-.about a { color: inherit; text-underline-offset: 3px; }
+.owner { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; margin: -8px 0 0; font-size: 14px; color: #a3a3a3; }
+.owner a { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; color: var(--silver); text-underline-offset: 3px; }
+.owner svg { width: 18px; height: 18px; stroke-width: 1.7; }
 details { font-size: 15px; }
 summary { padding: 8px 0; font-weight: 500; font-size: 16px; cursor: pointer; }
 details p { margin: 0 0 12px; color: var(--silver); }
@@ -128,6 +130,7 @@ details p { margin: 0 0 12px; color: var(--silver); }
   .way:hover, .tools button:hover { background: var(--coal); }
   .go:hover { background: var(--coal); }
   #recent a:hover span { color: var(--paper); }
+  #work-list a:hover { background: var(--coal); }
 }
 
 .outdated { position: fixed; z-index: 9; inset: auto 0 0; margin: 0; padding: 18px 20px; background: var(--paper); color: var(--ink); }
@@ -249,6 +252,18 @@ fieldset small { display: block; font-size: 14px; font-weight: 400; opacity: 0.7
 .says progress::-moz-progress-bar { background: var(--ink); }
 .loading button { height: 48px; padding: 0 24px; border: 0; border-radius: 24px; background: none; color: var(--silver); cursor: pointer; }
 .loading #skip { margin-bottom: -14px; background: var(--coal); color: var(--paper); font-weight: 500; }
+
+/* A work and its chapters. */
+.inside { display: grid; gap: 22px; width: min(100%, 540px); margin: 0 auto; padding: 18px 18px 48px; }
+#work-title { font: 600 23px/1.35 var(--comic); }
+#work-count { margin-top: 4px; color: var(--silver); font-size: 15px; }
+#work-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+#work-list a { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 54px; padding: 8px 18px; border-radius: 18px; background: var(--soot); color: inherit; text-decoration: none; font-weight: 500; }
+#work-list a.read { background: none; box-shadow: inset 0 0 0 1px var(--coal); color: #a3a3a3; font-weight: 400; }
+#work-list a.last { box-shadow: inset 0 0 0 2px var(--paper); color: var(--paper); }
+#work-list small { font-size: 13px; font-weight: 400; color: inherit; opacity: 0.8; }
+.quiet { justify-self: center; min-height: 44px; padding: 0 16px; border: 0; background: none; color: #a3a3a3; font-size: 14px; cursor: pointer; }
+#recent li small { display: block; margin-top: 1px; font-size: 12px; color: #a3a3a3; text-align: right; }
 
 .toast { position: fixed; z-index: 8; inset: auto 18px max(84px, env(safe-area-inset-bottom)); margin: 0 auto; width: fit-content; max-width: min(100% - 36px, 440px); padding: 12px 20px; border-radius: 22px; background: var(--paper); color: var(--ink); box-shadow: 0 6px 28px rgb(0 0 0 / 0.5); text-align: center; }
 
